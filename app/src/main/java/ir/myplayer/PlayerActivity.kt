@@ -27,6 +27,7 @@ class PlayerActivity : Activity() {
   private val prefs by lazy { getSharedPreferences("p", 0) }
   private var locked = false
   private var oldSpeed = 0f
+  private var pickExternal = false
 
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
@@ -50,6 +51,13 @@ class PlayerActivity : Activity() {
           else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
       }
       override fun onIsPlayingChanged(on: Boolean) { setIcon(playBtn, if (on) Icon.PAUSE else Icon.PLAY); poke() }
+      override fun onTracksChanged(t: Tracks) {
+        if (!pickExternal) return
+        val g = t.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id?.endsWith("ext") == true } ?: return
+        pickExternal = false
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+          .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+      }
       override fun onMediaItemTransition(m: MediaItem?, reason: Int) {
         val key = m?.mediaId ?: return
         name.text = contentResolver.query(Uri.parse(key), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else "" }
@@ -193,15 +201,25 @@ class PlayerActivity : Activity() {
     val name = contentResolver.query(u, null, null, null, null)?.use {
       it.moveToFirst(); it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) } ?: ""
     val bytes = contentResolver.openInputStream(u)?.use { it.readBytes() } ?: return
-    var text = String(bytes, Charsets.UTF_8)
-    if (text.contains('\uFFFD')) text = String(bytes, Charset.forName("windows-1256"))
+    val utf16 = bytes.size >= 2 && ((bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) || (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()))
+    var text = String(bytes, if (utf16) Charsets.UTF_16 else Charsets.UTF_8)
+    if (!utf16 && text.contains('\uFFFD')) text = String(bytes, Charset.forName("windows-1256"))
+    text = text.removePrefix("\uFEFF")
     val file = File(cacheDir, "sub").apply { writeText(text) }
     val mime = if (name.endsWith(".vtt", true)) MimeTypes.TEXT_VTT else if (name.endsWith(".ass", true)) MimeTypes.TEXT_SSA else MimeTypes.APPLICATION_SUBRIP
-    val sub = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file)).setMimeType(mime).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+    val sub = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file)).setId("ext").setMimeType(mime).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
     val i = player.currentMediaItemIndex
     val pos = player.currentPosition
-    player.replaceMediaItem(i, player.getMediaItemAt(i).buildUpon().setSubtitleConfigurations(listOf(sub)).build())
+    val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }.toMutableList()
+    items[i] = items[i].buildUpon().setSubtitleConfigurations(listOf(sub)).build()
+    pickExternal = true
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+      .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).clearOverridesOfType(C.TRACK_TYPE_TEXT).build()
+    // replaceMediaItem does not reload subtitles; rebuild the playlist instead
+    player.setMediaItems(items, i, pos)
+    player.prepare()
     player.seekTo(i, pos)
+    player.play()
   }
 
   private fun save() {
