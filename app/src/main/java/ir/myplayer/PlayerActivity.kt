@@ -6,7 +6,9 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
-import android.os.Bundle
+import android.os.*
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.provider.OpenableColumns
 import android.view.*
 import android.widget.*
@@ -31,33 +33,24 @@ class PlayerActivity : Activity() {
     uris = intent.getParcelableArrayListExtra<Uri>("uris")!!
     player = ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
     player.setAudioAttributes(AudioAttributes.DEFAULT, true)
-    view = PlayerView(this); view.player = player; view.setShowSubtitleButton(true)
-
-    val bar = LinearLayout(this)
-    fun button(t: String, f: () -> Unit) = Button(this).also { it.text = t; it.setOnClickListener { f() }; bar.addView(it) }
-    button("زیرنویس") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 3) }
-    button("اندازه") { view.resizeMode = if (view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }
-    button("پنجره") { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) }
-    val lock = Button(this).apply { text = "🔒" }
-    lock.setOnClickListener { locked = !locked; lock.text = if (locked) "🔓" else "🔒"; view.useController = !locked; bar.visibility = if (locked) View.GONE else View.VISIBLE }
-    view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
-      lock.visibility = if (locked) View.VISIBLE else v; bar.visibility = if (locked) View.GONE else v })
-
-    val root = FrameLayout(this)
+    view = PlayerView(this); view.player = player; view.useController = false
+    val root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(Color.BLACK) }
     root.addView(view)
-    root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-    root.addView(lock, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.LEFT))
+    buildUi(root)
     setContentView(root)
-    gestures(lock)
-
+    window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+    gestures()
+    tick.run()
     player.addListener(object : Player.Listener {
       override fun onVideoSizeChanged(s: VideoSize) {
         if (s.width > 0 && !isInPictureInPictureMode) requestedOrientation =
           if (s.width * s.pixelWidthHeightRatio >= s.height) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
           else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
       }
+      override fun onIsPlayingChanged(on: Boolean) { playBtn.text = if (on) "❚❚" else "▶"; poke() }
       override fun onMediaItemTransition(m: MediaItem?, reason: Int) {
         val key = m?.mediaId ?: return
+        name.text = contentResolver.query(Uri.parse(key), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else "" }
         prefs.edit().putString("last", key).apply()
         val pos = prefs.getLong(key, 0)
         if (pos > 0) player.seekTo(pos)
@@ -67,31 +60,107 @@ class PlayerActivity : Activity() {
     player.prepare(); player.play()
   }
 
-  private fun gestures(lock: View) {
+  private lateinit var ui: FrameLayout
+  private lateinit var osd: TextView
+  private lateinit var name: TextView
+  private lateinit var playBtn: TextView
+  private val handler = Handler(Looper.getMainLooper())
+  private val hide = Runnable { if (player.isPlaying) ui.visibility = View.GONE }
+  private val hideOsd = Runnable { osd.visibility = View.GONE }
+  private var refresh = {}
+  private val tick = object : Runnable { override fun run() { refresh(); handler.postDelayed(this, 500) } }
+
+  private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+  private fun round(c: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(40).toFloat() }
+  private fun time(ms: Long): String { val s = ms.coerceAtLeast(0) / 1000; return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
+  private fun poke() { if (locked) ui.visibility = View.VISIBLE else ui.visibility = View.VISIBLE; handler.removeCallbacks(hide); handler.postDelayed(hide, 4000) }
+  private fun toast(s: String) { osd.text = s; osd.visibility = View.VISIBLE; handler.removeCallbacks(hideOsd); handler.postDelayed(hideOsd, 900) }
+
+  private fun buildUi(root: FrameLayout) {
+    fun label(t: String, sp: Float) = TextView(this).apply { text = t; textSize = sp; setTextColor(Color.WHITE); gravity = Gravity.CENTER }
+    fun key(t: String, size: Int, f: () -> Unit) = label(t, size / 3f).apply {
+      background = round(0x66000000); setOnClickListener { f(); poke() }
+      layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { setMargins(dp(6), 0, dp(6), 0) }
+    }
+    ui = FrameLayout(this)
+    val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(16), dp(8), dp(8)) }
+    name = label("", 16f).apply { maxLines = 1; gravity = Gravity.START }
+    top.addView(key("‹", 48) { finish() })
+    top.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+    top.addView(key("CC", 48) {
+      AlertDialog.Builder(this).setItems(arrayOf("انتخاب فایل زیرنویس", "زیرنویس داخلی")) { _, w ->
+        if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 3)
+        else TrackSelectionDialogBuilder(this, "زیرنویس", player, C.TRACK_TYPE_TEXT).build().show()
+      }.show()
+    })
+    top.addView(key("♫", 48) { TrackSelectionDialogBuilder(this, "صدا", player, C.TRACK_TYPE_AUDIO).build().show() })
+
+    val mid = LinearLayout(this).apply { gravity = Gravity.CENTER }
+    playBtn = key("▶", 76) { if (player.isPlaying) player.pause() else player.play() }
+    playBtn.background = round(0xDD6C4DF6.toInt())
+    mid.addView(key("⏮\uFE0E", 56) { player.seekToPreviousMediaItem() })
+    mid.addView(playBtn)
+    mid.addView(key("⏭\uFE0E", 56) { player.seekToNextMediaItem() })
+
+    val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(16)); setBackgroundColor(0x88000000.toInt()) }
+    val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+    val cur = label("0:00", 13f); val dur = label("0:00", 13f)
+    val seek = SeekBar(this).apply { max = 1000 }
+    seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+      override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { if (user && player.duration > 0) { player.seekTo(player.duration * p / 1000); poke() } }
+      override fun onStartTrackingTouch(s: SeekBar) {}
+      override fun onStopTrackingTouch(s: SeekBar) {}
+    })
+    refresh = { if (player.duration > 0) { cur.text = time(player.currentPosition); dur.text = time(player.duration); seek.progress = (player.currentPosition * 1000 / player.duration).toInt() } }
+    line.addView(cur); line.addView(seek, LinearLayout.LayoutParams(0, dp(40), 1f)); line.addView(dur)
+    val tools = LinearLayout(this).apply { gravity = Gravity.CENTER }
+    val unlock = key("🔓", 52) {}
+    unlock.visibility = View.GONE
+    tools.addView(key("🔒", 48) { locked = true; top.visibility = View.GONE; mid.visibility = View.GONE; bottom.visibility = View.GONE; unlock.visibility = View.VISIBLE })
+    unlock.setOnClickListener { locked = false; top.visibility = View.VISIBLE; mid.visibility = View.VISIBLE; bottom.visibility = View.VISIBLE; unlock.visibility = View.GONE; poke() }
+    tools.addView(key("1×", 48) {
+      val v = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+      AlertDialog.Builder(this).setItems(v.map { "$it×" }.toTypedArray()) { _, i -> player.setPlaybackSpeed(v[i]) }.show()
+    })
+    tools.addView(key("⛶", 48) { view.resizeMode = if (view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT })
+    tools.addView(key("⟳", 48) { requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE })
+    tools.addView(key("⧉", 48) { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) })
+    bottom.addView(line); bottom.addView(tools)
+
+    ui.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+    ui.addView(mid, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+    ui.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+    ui.addView(unlock, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER_VERTICAL or Gravity.START))
+    osd = label("", 20f).apply { background = round(0xBB000000.toInt()); setPadding(dp(22), dp(12), dp(22), dp(12)); visibility = View.GONE }
+    root.addView(ui)
+    root.addView(osd, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dp(90) })
+  }
+
+  private fun gestures() {
     val audio = getSystemService(AudioManager::class.java)
     var acc = 0f
     val d = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
       override fun onDown(e: MotionEvent): Boolean { acc = 0f; return true }
       override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-        if (locked) lock.visibility = View.VISIBLE
-        else if (view.isControllerFullyVisible) view.hideController() else view.showController()
+        if (ui.visibility == View.VISIBLE) ui.visibility = View.GONE else poke()
         return true
       }
       override fun onDoubleTap(e: MotionEvent): Boolean {
-        if (!locked) { if (e.x < view.width / 2) player.seekBack() else player.seekForward() }
+        if (!locked) { if (e.x < view.width / 2) { player.seekBack(); toast("−10s") } else { player.seekForward(); toast("+10s") } }
         return true
       }
       override fun onScroll(a: MotionEvent?, b: MotionEvent, dx: Float, dy: Float): Boolean {
         if (locked || a == null) return true
-        if (Math.abs(dx) > Math.abs(dy)) player.seekTo((player.currentPosition - dx * 100).toLong().coerceAtLeast(0))
+        if (Math.abs(dx) > Math.abs(dy)) player.seekTo((player.currentPosition - dx * 100).toLong().coerceAtLeast(0)).also { toast(time(player.currentPosition)) }
         else {
           acc += dy
           if (Math.abs(acc) < 40) return true
           val up = acc > 0; acc = 0f
-          if (a.x > view.width / 2) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) 1 else -1, AudioManager.FLAG_SHOW_UI)
+          if (a.x > view.width / 2) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) 1 else -1, 0).also { toast("🔊 " + audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) + "%") }
           else window.attributes = window.attributes.also {
             val now = if (it.screenBrightness < 0) 0.5f else it.screenBrightness
-            it.screenBrightness = (now + if (up) 0.07f else -0.07f).coerceIn(0.02f, 1f)
+            it.screenBrightness = (now + if (up) 0.07f else -0.07f) .coerceIn(0.02f, 1f)
+            toast("☀ " + (it.screenBrightness * 100).toInt() + "%")
           }
         }
         return true
@@ -121,7 +190,7 @@ class PlayerActivity : Activity() {
     val pos = player.currentPosition
     prefs.edit().putLong(key, if (pos < player.duration - 5000) pos else 0).apply()
   }
-  override fun onPictureInPictureModeChanged(pip: Boolean, c: Configuration) { view.useController = !pip && !locked; if (pip) view.hideController() }
+  override fun onPictureInPictureModeChanged(pip: Boolean, c: Configuration) { if (pip) { ui.visibility = View.GONE; osd.visibility = View.GONE } }
   override fun onStop() { super.onStop(); save(); player.pause() }
-  override fun onDestroy() { super.onDestroy(); player.release() }
+  override fun onDestroy() { super.onDestroy(); handler.removeCallbacksAndMessages(null); player.release() }
 }
