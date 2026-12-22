@@ -1,0 +1,56 @@
+package ir.myplayer
+
+import android.graphics.*
+import android.graphics.drawable.Drawable
+
+// 24x24 grid: M move, L line, Z close, O circle(x y r)
+class Icon(private val d: String, private val fill: Boolean = false) : Drawable() {
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.WHITE; strokeWidth = 2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    style = if (fill) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
+  }
+  private val path = Path().apply {
+    val t = d.split(" ")
+    var i = 0
+    fun n() = t[++i].toFloat()
+    while (i < t.size) {
+      when (t[i]) {
+        "M" -> moveTo(n(), n())
+        "L" -> lineTo(n(), n())
+        "O" -> addCircle(n(), n(), n(), Path.Direction.CW)
+        "Z" -> close()
+      }
+      i++
+    }
+  }
+  fun tint(c: Int) = apply { paint.color = c }
+  override fun draw(canvas: Canvas) {
+    val s = minOf(bounds.width(), bounds.height()) / 24f
+    canvas.save()
+    canvas.translate(bounds.exactCenterX() - 12 * s, bounds.exactCenterY() - 12 * s)
+    canvas.scale(s, s)
+    canvas.drawPath(path, paint)
+    canvas.restore()
+  }
+  override fun setAlpha(a: Int) { paint.alpha = a }
+  override fun setColorFilter(f: ColorFilter?) { paint.colorFilter = f }
+  @Deprecated("opacity") override fun getOpacity() = PixelFormat.TRANSLUCENT
+
+  companion object {
+    const val PLAY = "M 8 5 L 19 12 L 8 19 Z"
+    const val PAUSE = "M 8 5 L 8 19 M 16 5 L 16 19"
+    const val PREV = "M 6 5 L 6 19 M 19 5 L 9 12 L 19 19 Z"
+    const val NEXT = "M 18 5 L 18 19 M 5 5 L 15 12 L 5 19 Z"
+    const val BACK = "M 15 5 L 8 12 L 15 19"
+    const val SUB = "M 3 5 L 21 5 L 21 19 L 3 19 Z M 6 15 L 12 15 M 15 15 L 18 15"
+    const val AUDIO = "O 7 17 3 M 10 17 L 10 4 L 19 6"
+    const val LOCK = "M 6 11 L 18 11 L 18 20 L 6 20 Z M 8 11 L 8 6 L 10 4 L 14 4 L 16 6 L 16 11"
+    const val UNLOCK = "M 6 11 L 18 11 L 18 20 L 6 20 Z M 8 11 L 8 6 L 10 4 L 14 4 L 16 6"
+    const val FIT = "M 4 9 L 4 4 L 9 4 M 15 4 L 20 4 L 20 9 M 20 15 L 20 20 L 15 20 M 9 20 L 4 20 L 4 15"
+    const val ROTATE = "M 8 3 L 16 3 L 16 21 L 8 21 Z M 3 9 L 3 15 M 21 9 L 21 15"
+    const val PIP = "M 3 5 L 21 5 L 21 19 L 3 19 Z M 12 12 L 18 12 L 18 16 L 12 16 Z"
+    const val SEARCH = "O 10 10 6 M 15 15 L 20 20"
+    const val GRID = "M 4 4 L 10 4 L 10 10 L 4 10 Z M 14 4 L 20 4 L 20 10 L 14 10 Z M 4 14 L 10 14 L 10 20 L 4 20 Z M 14 14 L 20 14 L 20 20 L 14 20 Z"
+    const val PALETTE = "O 12 12 9 O 8 10 1 O 12 7 1 O 16 10 1"
+  }
+}
