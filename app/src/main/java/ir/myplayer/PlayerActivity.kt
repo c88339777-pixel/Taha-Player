@@ -29,18 +29,42 @@ class PlayerActivity : Activity() {
   private var oldSpeed = 0f
   private var pickExternal = false
   private var zoom = 1f
-  private var multi = false
-  private var lastX = 0f
-  private var lastY = 0f
+  private var aspect = 0
 
-  private fun applyZoom(z: Float, dx: Float = 0f, dy: Float = 0f) {
+  private var mode = 0
+
+  private fun modes() = arrayOf(tr("اندازه‌ی صفحه", "Fit to screen"), tr("کشیده", "Stretch"), tr("برش", "Crop"), "100%")
+
+  private fun applyMode() {
+    view.resizeMode = when (mode) {
+      1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+      2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+      else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }
+    applyZoom(1f)
+    val size = player.videoSize
+    if (size.height == 0) return
+    val width = size.width * size.pixelWidthHeightRatio
+    val ratio = floatArrayOf(width / size.height, 1f, 4f / 3, 16f / 9, 1.6f, 2.21f, 2.35f, 2.39f, 1.25f)[aspect]
+    view.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame).setAspectRatio(ratio)
+    if (mode == 3) view.post { view.videoSurfaceView?.let { if (it.width > 0) applyZoom(width / (it.parent as View).width) } }
+  }
+
+  override fun onConfigurationChanged(c: Configuration) {
+    super.onConfigurationChanged(c)
+    view.postDelayed({ applyMode() }, 300)
+  }
+  private var multi = false
+
+  private fun applyZoom(z: Float) {
     val v = view.videoSurfaceView ?: return
-    zoom = z.coerceIn(1f, 4f)
-    val maxX = v.width * (zoom - 1) / 2
-    val maxY = v.height * (zoom - 1) / 2
-    v.scaleX = zoom; v.scaleY = zoom
-    v.translationX = (v.translationX + dx).coerceIn(-maxX, maxX)
-    v.translationY = (v.translationY + dy).coerceIn(-maxY, maxY)
+    val frame = v.parent as View
+    zoom = z.coerceIn(0.25f, 4f)
+    val normal = zoom == 1f
+    v.layoutParams = FrameLayout.LayoutParams(
+      if (normal) -1 else (frame.width * zoom).toInt(),
+      if (normal) -1 else (frame.height * zoom).toInt(),
+      Gravity.CENTER)
   }
 
   override fun onCreate(b: Bundle?) {
@@ -60,6 +84,7 @@ class PlayerActivity : Activity() {
     tick.run()
     player.addListener(object : Player.Listener {
       override fun onVideoSizeChanged(s: VideoSize) {
+        view.post { applyMode() }
         if (s.width > 0 && !isInPictureInPictureMode) requestedOrientation =
           if (s.width * s.pixelWidthHeightRatio >= s.height) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
           else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
@@ -99,7 +124,17 @@ class PlayerActivity : Activity() {
   private fun round(c: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(40).toFloat() }
   private fun time(ms: Long): String { val s = ms.coerceAtLeast(0) / 1000; return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
   private fun poke() { if (locked) ui.visibility = View.VISIBLE else ui.visibility = View.VISIBLE; handler.removeCallbacks(hide); handler.postDelayed(hide, 4000) }
-  private fun toast(s: String) { osd.text = s; osd.visibility = View.VISIBLE; handler.removeCallbacks(hideOsd); handler.postDelayed(hideOsd, 900) }
+  private fun toast(s: String, big: Boolean = false) {
+    osd.text = s; osd.textSize = if (big) 40f else 20f
+    osd.background = if (big) null else round(0xBB000000.toInt())
+    osd.setShadowLayer(if (big) 8f else 0f, 0f, 0f, Color.BLACK)
+    (osd.layoutParams as FrameLayout.LayoutParams).apply {
+      gravity = if (big) Gravity.CENTER else Gravity.CENTER_HORIZONTAL or Gravity.TOP
+      topMargin = if (big) 0 else dp(90)
+    }
+    osd.requestLayout()
+    osd.visibility = View.VISIBLE; handler.removeCallbacks(hideOsd); handler.postDelayed(hideOsd, 900)
+  }
 
   private fun setIcon(v: TextView, d: String) {
     val pad = v.layoutParams.width / 4
@@ -153,7 +188,17 @@ class PlayerActivity : Activity() {
       val v = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
       AlertDialog.Builder(this).setItems(v.map { "$it×" }.toTypedArray()) { _, i -> player.setPlaybackSpeed(v[i]) }.show()
     })
-    tools.addView(key(Icon.FIT, 48) { applyZoom(1f); view.resizeMode = if (view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT })
+    val fit = key(Icon.FIT, 48) { mode = (mode + 1) % 4; applyMode(); toast(modes()[mode]) }
+    fit.setOnLongClickListener {
+      val ratios = arrayOf(tr("پیش‌فرض", "Default"), "1:1", "4:3", "16:9", "16:10", "2.21:1", "2.35:1", "2.39:1", "5:4")
+      val items = modes() + ratios.map { tr("نسبت", "Ratio") + ": " + it }
+      AlertDialog.Builder(this).setItems(items) { _, w ->
+        if (w < 4) mode = w else aspect = w - 4
+        applyMode(); toast(items[w])
+      }.show()
+      true
+    }
+    tools.addView(fit)
     tools.addView(key(Icon.ROTATE, 48) { requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE })
     tools.addView(key(Icon.PIP, 48) { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) })
     bottom.addView(line); bottom.addView(tools)
@@ -206,7 +251,7 @@ class PlayerActivity : Activity() {
     val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
       override fun onScale(s: ScaleGestureDetector): Boolean {
         applyZoom(zoom * s.scaleFactor)
-        toast("${(zoom * 100).toInt()}%")
+        toast("${Math.round(zoom * 100)}%", true)
         return true
       }
     })
@@ -214,16 +259,12 @@ class PlayerActivity : Activity() {
     view.setOnTouchListener { _, e ->
       if (e.actionMasked == MotionEvent.ACTION_DOWN) multi = false
       if (!locked) pinch.onTouchEvent(e)
-      if (e.pointerCount > 1 && !locked) {
-        val x = (e.getX(0) + e.getX(1)) / 2
-        val y = (e.getY(0) + e.getY(1)) / 2
-        if (!multi) {
-          multi = true
-          val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
-          d.onTouchEvent(cancel); cancel.recycle()
-          if (oldSpeed > 0) { player.setPlaybackSpeed(oldSpeed); oldSpeed = 0f }
-        } else if (e.actionMasked == MotionEvent.ACTION_MOVE) applyZoom(zoom, x - lastX, y - lastY)
-        lastX = x; lastY = y
+      if (e.pointerCount > 1 && !locked && !multi) {
+        multi = true
+        val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+        d.onTouchEvent(cancel); cancel.recycle()
+        if (oldSpeed > 0) { player.setPlaybackSpeed(oldSpeed); oldSpeed = 0f }
+        ui.visibility = View.GONE
       }
       if (multi) return@setOnTouchListener true
       if (oldSpeed > 0 && (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)) {
