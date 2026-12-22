@@ -28,6 +28,20 @@ class PlayerActivity : Activity() {
   private var locked = false
   private var oldSpeed = 0f
   private var pickExternal = false
+  private var zoom = 1f
+  private var multi = false
+  private var lastX = 0f
+  private var lastY = 0f
+
+  private fun applyZoom(z: Float, dx: Float = 0f, dy: Float = 0f) {
+    val v = view.videoSurfaceView ?: return
+    zoom = z.coerceIn(1f, 4f)
+    val maxX = v.width * (zoom - 1) / 2
+    val maxY = v.height * (zoom - 1) / 2
+    v.scaleX = zoom; v.scaleY = zoom
+    v.translationX = (v.translationX + dx).coerceIn(-maxX, maxX)
+    v.translationY = (v.translationY + dy).coerceIn(-maxY, maxY)
+  }
 
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
@@ -60,6 +74,7 @@ class PlayerActivity : Activity() {
       }
       override fun onMediaItemTransition(m: MediaItem?, reason: Int) {
         val key = m?.mediaId ?: return
+        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) applyZoom(1f)
         name.text = contentResolver.query(Uri.parse(key), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else "" }
         prefs.edit().putString("last", key).apply()
         val pos = prefs.getLong(key, 0)
@@ -104,12 +119,12 @@ class PlayerActivity : Activity() {
     top.addView(key(Icon.BACK, 48) { finish() })
     top.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
     top.addView(key(Icon.SUB, 48) {
-      AlertDialog.Builder(this).setItems(arrayOf("انتخاب فایل زیرنویس", "زیرنویس داخلی")) { _, w ->
+      AlertDialog.Builder(this).setItems(arrayOf(tr("انتخاب فایل زیرنویس", "Choose subtitle file"), tr("زیرنویس داخلی", "Embedded subtitles"))) { _, w ->
         if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 3)
-        else TrackSelectionDialogBuilder(this, "زیرنویس", player, C.TRACK_TYPE_TEXT).build().show()
+        else TrackSelectionDialogBuilder(this, tr("زیرنویس", "Subtitles"), player, C.TRACK_TYPE_TEXT).build().show()
       }.show()
     })
-    top.addView(key(Icon.AUDIO, 48) { TrackSelectionDialogBuilder(this, "صدا", player, C.TRACK_TYPE_AUDIO).build().show() })
+    top.addView(key(Icon.AUDIO, 48) { TrackSelectionDialogBuilder(this, tr("صدا", "Audio"), player, C.TRACK_TYPE_AUDIO).build().show() })
 
     val mid = LinearLayout(this).apply { gravity = Gravity.CENTER }
     playBtn = key(Icon.PLAY, 76) { if (player.isPlaying) player.pause() else player.play() }
@@ -138,7 +153,7 @@ class PlayerActivity : Activity() {
       val v = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
       AlertDialog.Builder(this).setItems(v.map { "$it×" }.toTypedArray()) { _, i -> player.setPlaybackSpeed(v[i]) }.show()
     })
-    tools.addView(key(Icon.FIT, 48) { view.resizeMode = if (view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT })
+    tools.addView(key(Icon.FIT, 48) { applyZoom(1f); view.resizeMode = if (view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT })
     tools.addView(key(Icon.ROTATE, 48) { requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE })
     tools.addView(key(Icon.PIP, 48) { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) })
     bottom.addView(line); bottom.addView(tools)
@@ -178,17 +193,39 @@ class PlayerActivity : Activity() {
           acc += dy
           if (Math.abs(acc) < 40) return true
           val up = acc > 0; acc = 0f
-          if (a.x > view.width / 2) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) 1 else -1, 0).also { toast("صدا " + audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) + "%") }
+          if (a.x > view.width / 2) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) 1 else -1, 0).also { toast(tr("صدا", "Volume") + " " + audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) + "%") }
           else window.attributes = window.attributes.also {
             val now = if (it.screenBrightness < 0) 0.5f else it.screenBrightness
             it.screenBrightness = (now + if (up) 0.07f else -0.07f) .coerceIn(0.02f, 1f)
-            toast("نور " + (it.screenBrightness * 100).toInt() + "%")
+            toast(tr("نور", "Brightness") + " " + (it.screenBrightness * 100).toInt() + "%")
           }
         }
         return true
       }
     })
+    val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+      override fun onScale(s: ScaleGestureDetector): Boolean {
+        applyZoom(zoom * s.scaleFactor)
+        toast("${(zoom * 100).toInt()}%")
+        return true
+      }
+    })
+    pinch.isQuickScaleEnabled = false
     view.setOnTouchListener { _, e ->
+      if (e.actionMasked == MotionEvent.ACTION_DOWN) multi = false
+      if (!locked) pinch.onTouchEvent(e)
+      if (e.pointerCount > 1 && !locked) {
+        val x = (e.getX(0) + e.getX(1)) / 2
+        val y = (e.getY(0) + e.getY(1)) / 2
+        if (!multi) {
+          multi = true
+          val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+          d.onTouchEvent(cancel); cancel.recycle()
+          if (oldSpeed > 0) { player.setPlaybackSpeed(oldSpeed); oldSpeed = 0f }
+        } else if (e.actionMasked == MotionEvent.ACTION_MOVE) applyZoom(zoom, x - lastX, y - lastY)
+        lastX = x; lastY = y
+      }
+      if (multi) return@setOnTouchListener true
       if (oldSpeed > 0 && (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)) {
         player.setPlaybackSpeed(oldSpeed); oldSpeed = 0f; osd.visibility = View.GONE
       }
@@ -227,7 +264,7 @@ class PlayerActivity : Activity() {
     val pos = player.currentPosition
     prefs.edit().putLong(key, if (pos < player.duration - 5000) pos else 0).apply()
   }
-  override fun onPictureInPictureModeChanged(pip: Boolean, c: Configuration) { if (pip) { ui.visibility = View.GONE; osd.visibility = View.GONE } }
+  override fun onPictureInPictureModeChanged(pip: Boolean, c: Configuration) { if (pip) { applyZoom(1f); ui.visibility = View.GONE; osd.visibility = View.GONE } }
   override fun onStop() { super.onStop(); save(); player.pause() }
   override fun onDestroy() { super.onDestroy(); handler.removeCallbacksAndMessages(null); player.release() }
 }

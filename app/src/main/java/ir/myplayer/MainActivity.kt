@@ -60,22 +60,23 @@ class MainActivity : Activity() {
       window.statusBarColor = 0xFF16202B.toInt()
       window.navigationBarColor = 0xFF16202B.toInt()
     }
+    window.decorView.layoutDirection = if (isFa) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
     folder = b?.getString("folder")
 
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(10), dp(8), dp(10)) }
     title = text("", 22f).apply { setTypeface(null, Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     top.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-    val search = EditText(this).apply { hint = "جست‌وجو"; isSingleLine = true; visibility = View.GONE }
+    val search = EditText(this).apply { hint = tr("جست‌وجو", "Search"); isSingleLine = true; visibility = View.GONE }
     fun icon(s: String, label: String, f: () -> Unit) = top.addView(ImageView(this).apply {
       setImageDrawable(Icon(s).tint(title.currentTextColor)); setPadding(dp(12), dp(12), dp(12), dp(12)); contentDescription = label; setOnClickListener { f() } }, dp(48), dp(48))
-    icon(Icon.SEARCH, "جست‌وجو") {
+    icon(Icon.SEARCH, tr("جست‌وجو", "Search")) {
       if (search.visibility == View.GONE) { search.visibility = View.VISIBLE; search.requestFocus() }
       else { search.setText(""); search.visibility = View.GONE }
     }
-    icon(Icon.GRID, "نما") { prefs.edit().putBoolean("grid", !prefs.getBoolean("grid", true)).apply(); show() }
-    icon(Icon.PALETTE, "تم") {
-      AlertDialog.Builder(this).setSingleChoiceItems(arrayOf("تیره", "مشکی", "روشن", "بنفش", "گوشی"), theme) { d, w ->
+    icon(Icon.GRID, tr("نما", "View")) { prefs.edit().putBoolean("grid", !prefs.getBoolean("grid", true)).apply(); show() }
+    icon(Icon.PALETTE, tr("تم", "Theme")) {
+      AlertDialog.Builder(this).setSingleChoiceItems(arrayOf(tr("تیره", "Dark"), tr("مشکی", "Black"), tr("روشن", "Light"), tr("بنفش", "Purple"), tr("گوشی", "System")), theme) { d, w ->
         prefs.edit().putInt("theme", w).apply(); d.dismiss(); recreate() }.show()
     }
     search.addTextChangedListener(object : TextWatcher {
@@ -88,8 +89,10 @@ class MainActivity : Activity() {
     fun chip(s: String, f: () -> Unit) = chips.addView(text(s, 14f).apply {
       background = round(0x33808C99, 24); setPadding(dp(18), dp(10), dp(18), dp(10)); setOnClickListener { f() }
     }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-    chip("انتخاب فایل") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) }
-    chip("مرتب‌سازی") { prefs.edit().putBoolean("byName", !prefs.getBoolean("byName", false)).apply(); show() }
+    chip(tr("انتخاب فایل", "Open file")) { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) }
+    chip(tr("مرتب‌سازی", "Sort")) { prefs.edit().putBoolean("byName", !prefs.getBoolean("byName", false)).apply(); show() }
+
+    chip(if (isFa) "English" else "فارسی") { prefs.edit().putString("lang", if (isFa) "en" else "fa").apply(); recreate() }
 
     grid = GridView(this).apply { verticalSpacing = dp(10); horizontalSpacing = dp(10); setPadding(dp(16), 0, dp(16), dp(16)); clipToPadding = false }
     root.addView(top)
@@ -114,8 +117,8 @@ class MainActivity : Activity() {
     val out = mutableListOf<Video>()
     val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
     contentResolver.query(base, arrayOf("_id", "_display_name", "bucket_display_name", "duration", "_size", "date_added"), null, null, "date_added DESC")?.use {
-      while (it.moveToNext()) out += Video(ContentUris.withAppendedId(base, it.getLong(0)), it.getString(1) ?: "ویدیو",
-        it.getString(2) ?: "حافظه", it.getLong(3), it.getLong(4), it.getLong(5))
+      while (it.moveToNext()) out += Video(ContentUris.withAppendedId(base, it.getLong(0)), it.getString(1) ?: tr("ویدیو", "Video"),
+        it.getString(2) ?: tr("حافظه", "Storage"), it.getLong(3), it.getLong(4), it.getLong(5))
     }
     all = out
   }
@@ -141,7 +144,7 @@ class MainActivity : Activity() {
     title.text = inside ?: "Xylen Player"
     val cont = all.firstOrNull { it.uri.toString() == last }
     hero.visibility = if (inside == null && query.isEmpty() && cont != null) View.VISIBLE else View.GONE
-    hero.text = "ادامه‌ی تماشا\n${cont?.name ?: ""}"
+    hero.text = tr("ادامه‌ی تماشا", "Continue watching") + "\n${cont?.name ?: ""}"
     var files = all.filter { it.folder == inside && it.name.contains(query, true) }
     if (byName) files = files.sortedBy { it.name.lowercase() }
     val groups = all.groupBy { it.folder }
@@ -170,7 +173,7 @@ class MainActivity : Activity() {
         if (inside == null) {
           name = names[i]
           val vids = groups.getValue(name)
-          info = "${vids.size} ویدیو"
+          info = "${vids.size} " + tr("ویدیو", if (vids.size == 1) "video" else "videos")
           highlight = vids.any { it.uri.toString() == last }
           thumb(img, vids[0])
           pic.addView(img, FrameLayout.LayoutParams(-1, -1))
