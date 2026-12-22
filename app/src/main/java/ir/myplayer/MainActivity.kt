@@ -67,14 +67,14 @@ class MainActivity : Activity() {
     title = text("", 22f).apply { setTypeface(null, Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     top.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
     val search = EditText(this).apply { hint = "جست‌وجو"; isSingleLine = true; visibility = View.GONE }
-    fun icon(s: String, label: String, f: () -> Unit) = top.addView(text(s, 24f).apply {
-      gravity = Gravity.CENTER; contentDescription = label; setOnClickListener { f() } }, dp(48), dp(48))
-    icon("⌕", "جست‌وجو") {
+    fun icon(s: String, label: String, f: () -> Unit) = top.addView(ImageView(this).apply {
+      setImageDrawable(Icon(s).tint(title.currentTextColor)); setPadding(dp(12), dp(12), dp(12), dp(12)); contentDescription = label; setOnClickListener { f() } }, dp(48), dp(48))
+    icon(Icon.SEARCH, "جست‌وجو") {
       if (search.visibility == View.GONE) { search.visibility = View.VISIBLE; search.requestFocus() }
       else { search.setText(""); search.visibility = View.GONE }
     }
-    icon("▦", "نما") { prefs.edit().putBoolean("grid", !prefs.getBoolean("grid", true)).apply(); show() }
-    icon("⚙", "تم") {
+    icon(Icon.GRID, "نما") { prefs.edit().putBoolean("grid", !prefs.getBoolean("grid", true)).apply(); show() }
+    icon(Icon.PALETTE, "تم") {
       AlertDialog.Builder(this).setSingleChoiceItems(arrayOf("تیره", "مشکی", "روشن", "بنفش", "گوشی"), theme) { d, w ->
         prefs.edit().putInt("theme", w).apply(); d.dismiss(); recreate() }.show()
     }
@@ -88,8 +88,8 @@ class MainActivity : Activity() {
     fun chip(s: String, f: () -> Unit) = chips.addView(text(s, 14f).apply {
       background = round(0x33808C99, 24); setPadding(dp(18), dp(10), dp(18), dp(10)); setOnClickListener { f() }
     }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-    chip("📂 انتخاب فایل") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) }
-    chip("⇅ مرتب‌سازی") { prefs.edit().putBoolean("byName", !prefs.getBoolean("byName", false)).apply(); show() }
+    chip("انتخاب فایل") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) }
+    chip("مرتب‌سازی") { prefs.edit().putBoolean("byName", !prefs.getBoolean("byName", false)).apply(); show() }
 
     grid = GridView(this).apply { verticalSpacing = dp(10); horizontalSpacing = dp(10); setPadding(dp(16), 0, dp(16), dp(16)); clipToPadding = false }
     root.addView(top)
@@ -141,7 +141,7 @@ class MainActivity : Activity() {
     title.text = inside ?: "Xylen Player"
     val cont = all.firstOrNull { it.uri.toString() == last }
     hero.visibility = if (inside == null && query.isEmpty() && cont != null) View.VISIBLE else View.GONE
-    hero.text = "▶  ادامه‌ی تماشا\n${cont?.name ?: ""}"
+    hero.text = "ادامه‌ی تماشا\n${cont?.name ?: ""}"
     var files = all.filter { it.folder == inside && it.name.contains(query, true) }
     if (byName) files = files.sortedBy { it.name.lowercase() }
     val groups = all.groupBy { it.folder }
