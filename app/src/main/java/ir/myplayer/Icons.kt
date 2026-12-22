@@ -41,6 +41,7 @@ class Icon(private val d: String, private val fill: Boolean = false) : Drawable(
     const val PAUSE = "M 8 5 L 8 19 M 16 5 L 16 19"
     const val PREV = "M 6 5 L 6 19 M 19 5 L 9 12 L 19 19 Z"
     const val NEXT = "M 18 5 L 18 19 M 5 5 L 15 12 L 5 19 Z"
+    const val MORE = "O 12 5 1 O 12 12 1 O 12 19 1"
     const val BACK = "M 15 5 L 8 12 L 15 19"
     const val SUB = "M 3 5 L 21 5 L 21 19 L 3 19 Z M 6 15 L 12 15 M 15 15 L 18 15"
     const val AUDIO = "O 7 17 3 M 10 17 L 10 4 L 19 6"
