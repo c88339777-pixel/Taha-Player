@@ -20,6 +20,9 @@ import android.widget.*
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import android.media.MediaMetadataRetriever
 import java.util.concurrent.Executors
@@ -69,19 +72,20 @@ class PlayerActivity : Activity() {
   }
   private var multi = false
 
+  // scale the whole picture, not the picture inside its frame; subtitles stay put
   private fun applyZoom(z: Float) {
     val v = view.videoSurfaceView ?: return
-    val frame = v.parent as View
+    val frame = v.parent as ViewGroup
     zoom = z.coerceIn(0.25f, 4f)
-    val normal = zoom == 1f
-    if (!normal && frame.width == 0) return
-    v.layoutParams = FrameLayout.LayoutParams(
-      if (normal) -1 else (frame.width * zoom).toInt(),
-      if (normal) -1 else (frame.height * zoom).toInt(),
-      Gravity.CENTER)
+    frame.clipChildren = false
+    view.clipChildren = false
+    v.scaleX = zoom
+    v.scaleY = zoom
   }
 
   private var decoder = 0
+  private val voice = VoiceProcessor()
+  private lateinit var enhancer: Enhancer
   private var currentKey = ""
   private var introStart = -1L
   private var introEnd = -1L
@@ -112,6 +116,11 @@ class PlayerActivity : Activity() {
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    // draw the video under the selfie camera
+    window.attributes = window.attributes.also {
+      it.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    }
     @Suppress("DEPRECATION")
     uris = intent.getParcelableArrayListExtra<Uri>("uris")!!
     decoder = prefs.getInt("decoder", 0)
@@ -122,11 +131,19 @@ class PlayerActivity : Activity() {
       else if (decoder == 2) all.sortedBy { it.hardwareAccelerated }
       else all
     }
-    val renderers = DefaultRenderersFactory(this).setMediaCodecSelector(selector).setEnableDecoderFallback(true)
+    val factory = object : DefaultRenderersFactory(this) {
+      override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean, enableOffload: Boolean): AudioSink =
+        DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf<AudioProcessor>(voice))
+          .setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams).build()
+    }
+    val renderers = factory.setMediaCodecSelector(selector).setEnableDecoderFallback(true)
       .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
     player = ExoPlayer.Builder(this, renderers).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
     player.setAudioAttributes(AudioAttributes.DEFAULT, true)
-    view = PlayerView(this); view.player = player; view.useController = false
+    view = layoutInflater.inflate(R.layout.player_view, null) as PlayerView
+    view.player = player; view.useController = false
+    enhancer = Enhancer(this, voice) { view.videoSurfaceView as? TextureView }
+    enhancer.applyPicture()
     val root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(Color.BLACK) }
     root.addView(view)
     buildUi(root)
@@ -274,6 +291,12 @@ class PlayerActivity : Activity() {
     ui.addView(unlock, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER_VERTICAL or Gravity.START))
     osd = label("", 20f).apply { background = round(0xBB000000.toInt()); setPadding(dp(22), dp(12), dp(22), dp(12)); visibility = View.GONE }
     root.addView(ui)
+    // keep the buttons clear of the camera while the video goes under it
+    ui.setOnApplyWindowInsetsListener { v, insets ->
+      val c = insets.displayCutout
+      v.setPadding(c?.safeInsetLeft ?: 0, c?.safeInsetTop ?: 0, c?.safeInsetRight ?: 0, c?.safeInsetBottom ?: 0)
+      insets
+    }
     val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
     previewImage = ImageView(this).also { box.addView(it, dp(160), dp(90)) }
     previewTime = label("", 14f).also { box.addView(it) }
@@ -492,6 +515,7 @@ class PlayerActivity : Activity() {
       (tr("پخش در پس‌زمینه: ", "Background play: ") + if (bg) tr("روشن", "On") else tr("خاموش", "Off")) to { prefs.edit().putBoolean("bg", !bg).apply() },
       tr("ظاهر زیرنویس", "Subtitle style") to { subtitleMenu() },
       tr("هماهنگی زیرنویس", "Subtitle sync") to { syncMenu() },
+      tr("بهبود صدا و تصویر", "Enhance audio & picture") to { enhancer.show() },
       tr("اکولایزر", "Equalizer") to { equalizerMenu() },
       tr("تقویت صدا", "Volume boost") to {
         choose(listOf(tr("خاموش", "Off"), "+3 dB", "+6 dB", "+10 dB")) { i ->
@@ -570,13 +594,13 @@ class PlayerActivity : Activity() {
   }
 
   private fun screenshot() {
-    val surface = view.videoSurfaceView as? SurfaceView ?: return
+    val surface = view.videoSurfaceView as? TextureView ?: return
     val size = player.videoSize
     if (size.width == 0) return
     val shot = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
-    PixelCopy.request(surface, shot, { result ->
+    surface.getBitmap(shot)
       var ok = false
-      if (result == PixelCopy.SUCCESS) ok = runCatching {
+      ok = runCatching {
         val values = ContentValues().apply {
           put(MediaStore.Images.Media.DISPLAY_NAME, "xylen_${System.currentTimeMillis()}.png")
           put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -586,7 +610,6 @@ class PlayerActivity : Activity() {
         contentResolver.openOutputStream(uri)!!.use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
       }.isSuccess
       toast(if (ok) tr("ذخیره شد", "Saved") else tr("ناموفق", "Failed"))
-    }, handler)
   }
 
   private fun info() {
