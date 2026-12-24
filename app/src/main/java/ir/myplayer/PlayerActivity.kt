@@ -86,6 +86,7 @@ class PlayerActivity : Activity() {
   private var decoder = 0
   private val voice = VoiceProcessor()
   private lateinit var enhancer: Enhancer
+  private lateinit var panel: SidePanel
   private var currentKey = ""
   private var introStart = -1L
   private var introEnd = -1L
@@ -142,13 +143,16 @@ class PlayerActivity : Activity() {
     player.setAudioAttributes(AudioAttributes.DEFAULT, true)
     view = layoutInflater.inflate(R.layout.player_view, null) as PlayerView
     view.player = player; view.useController = false
-    enhancer = Enhancer(this, voice) { view.videoSurfaceView as? TextureView }
-    enhancer.applyPicture()
     val root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(Color.BLACK) }
     root.addView(view)
     buildUi(root)
+    panel = SidePanel(this, root)
+    enhancer = Enhancer(this, voice, panel) { view.videoSurfaceView as? TextureView }
+    enhancer.applyPicture()
     setContentView(root)
-    window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+    window.setBackgroundDrawableResource(android.R.color.black)
+    if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+    window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
     gestures()
     tick.run()
     abLoop.run()
@@ -219,7 +223,7 @@ class PlayerActivity : Activity() {
   private fun buildUi(root: FrameLayout) {
     fun label(t: String, sp: Float) = TextView(this).apply { text = t; textSize = sp; setTextColor(Color.WHITE); gravity = Gravity.CENTER }
     fun key(t: String, size: Int, f: () -> Unit) = label("", 14f).apply {
-      background = round(0x66000000); setOnClickListener { f(); poke() }
+      setOnClickListener { f(); poke() }
       layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { setMargins(dp(6), 0, dp(6), 0) }
       if (t.length > 4) setIcon(this, t) else text = t
     }
@@ -228,27 +232,28 @@ class PlayerActivity : Activity() {
     name = label("", 16f).apply { maxLines = 1; gravity = Gravity.START }
     top.addView(key(Icon.BACK, 48) { finish() })
     top.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
-    top.addView(key(Icon.SUB, 48) {
-      AlertDialog.Builder(this).setItems(arrayOf(tr("انتخاب فایل زیرنویس", "Choose subtitle file"), tr("زیرنویس داخلی", "Embedded subtitles"))) { _, w ->
-        if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 3)
-        else TrackSelectionDialogBuilder(this, tr("زیرنویس", "Subtitles"), player, C.TRACK_TYPE_TEXT).build().show()
-      }.show()
-    })
-    top.addView(key(Icon.AUDIO, 48) { TrackSelectionDialogBuilder(this, tr("صدا", "Audio"), player, C.TRACK_TYPE_AUDIO).build().show() })
-
+    top.addView(key(Icon.AUDIO, 48) { audioPanel() })
+    top.addView(key(Icon.SUB, 48) { subtitlePanel() })
+    top.addView(key(if (decoder == 2) "SW" else "HW", 48) { decoderMenu() })
     top.addView(key(Icon.MORE, 48) { moreMenu() })
 
     val mid = LinearLayout(this).apply { gravity = Gravity.CENTER }
-    playBtn = key(Icon.PLAY, 76) { if (player.isPlaying) player.pause() else player.play() }
-    playBtn.background = round(0xDD6C4DF6.toInt())
-    mid.addView(key(Icon.PREV, 56) { player.seekToPreviousMediaItem() })
+    playBtn = key(Icon.PLAY, 56) { if (player.isPlaying) player.pause() else player.play() }
+    mid.addView(key(Icon.PREV, 48) { player.seekToPreviousMediaItem() })
     mid.addView(playBtn)
-    mid.addView(key(Icon.NEXT, 56) { player.seekToNextMediaItem() })
+    mid.addView(key(Icon.NEXT, 48) { player.seekToNextMediaItem() })
 
+    val quick = LinearLayout(this).apply { setPadding(dp(8), 0, dp(8), 0) }
+    fun dot(t: String, f: () -> Unit) = quick.addView(key(t, 48, f).apply { background = round(0x88000000.toInt()) })
+    dot(Icon.TUNE) { enhancer.show() }
+    dot("1×") { speedPanel() }
+    dot(Icon.CAMERA) { screenshot() }
+    dot(Icon.HEADPHONES) { val on = !prefs.getBoolean("bg", false); prefs.edit().putBoolean("bg", on).apply(); toast(tr("پخش در پس‌زمینه: ", "Background play: ") + if (on) tr("روشن", "On") else tr("خاموش", "Off")) }
+    dot(Icon.ROTATE) { requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
     val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(16)); setBackgroundColor(0x88000000.toInt()) }
     val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     val cur = label("0:00", 13f); val dur = label("0:00", 13f)
-    val seek = SeekBar(this).apply { max = 1000 }
+    val seek = SeekBar(this).apply { max = 1000; progressTintList = android.content.res.ColorStateList.valueOf(ACCENT); thumbTintList = progressTintList }
     seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
       override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { if (user && player.duration > 0) { player.seekTo(player.duration * p / 1000); showFrame(player.duration * p / 1000); poke() } }
       override fun onStartTrackingTouch(s: SeekBar) { preview?.visibility = View.VISIBLE; showFrame(player.currentPosition) }
@@ -261,32 +266,30 @@ class PlayerActivity : Activity() {
     }
     dur.setOnClickListener { remaining = !remaining; refresh(); poke() }
     line.addView(cur); line.addView(seek, LinearLayout.LayoutParams(0, dp(40), 1f)); line.addView(dur)
-    val tools = LinearLayout(this).apply { gravity = Gravity.CENTER }
+    val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     val unlock = key(Icon.UNLOCK, 52) {}
     unlock.visibility = View.GONE
-    tools.addView(key(Icon.LOCK, 48) { locked = true; top.visibility = View.GONE; mid.visibility = View.GONE; bottom.visibility = View.GONE; unlock.visibility = View.VISIBLE })
-    unlock.setOnClickListener { locked = false; top.visibility = View.VISIBLE; mid.visibility = View.VISIBLE; bottom.visibility = View.VISIBLE; unlock.visibility = View.GONE; poke() }
-    tools.addView(key("1×", 48) {
-      val v = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-      AlertDialog.Builder(this).setItems(v.map { "$it×" }.toTypedArray()) { _, i -> player.setPlaybackSpeed(v[i]) }.show()
-    })
+    tools.addView(key(Icon.LOCK, 48) { locked = true; top.visibility = View.GONE; mid.visibility = View.GONE; bottom.visibility = View.GONE; unlock.visibility = View.VISIBLE; quick.visibility = View.GONE })
+    unlock.setOnClickListener { locked = false; top.visibility = View.VISIBLE; mid.visibility = View.VISIBLE; bottom.visibility = View.VISIBLE; unlock.visibility = View.GONE; quick.visibility = View.VISIBLE; poke() }
+    tools.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+    tools.addView(mid)
+    tools.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
     val fit = key(Icon.FIT, 48) { mode = (mode + 1) % 4; zoom = 1f; applyMode(); saveView(); toast(modes()[mode]) }
     fit.setOnLongClickListener {
       val ratios = arrayOf(tr("پیش‌فرض", "Default"), "1:1", "4:3", "16:9", "16:10", "2.21:1", "2.35:1", "2.39:1", "5:4")
       val items = modes() + ratios.map { tr("نسبت", "Ratio") + ": " + it }
-      AlertDialog.Builder(this).setItems(items) { _, w ->
+      choose(items.toList()) { w ->
         if (w < 4) mode = w else aspect = w - 4
         zoom = 1f; applyMode(); saveView(); toast(items[w])
-      }.show()
+      }
       true
     }
     tools.addView(fit)
-    tools.addView(key(Icon.ROTATE, 48) { requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE })
     tools.addView(key(Icon.PIP, 48) { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) })
     bottom.addView(line); bottom.addView(tools)
 
     ui.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-    ui.addView(mid, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+    ui.addView(quick, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(76) })
     ui.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
     ui.addView(unlock, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER_VERTICAL or Gravity.START))
     osd = label("", 20f).apply { background = round(0xBB000000.toInt()); setPadding(dp(22), dp(12), dp(22), dp(12)); visibility = View.GONE }
@@ -316,7 +319,7 @@ class PlayerActivity : Activity() {
     val d = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
       override fun onDown(e: MotionEvent): Boolean { acc = 0f; return true }
       override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-        if (ui.visibility == View.VISIBLE) ui.visibility = View.GONE else poke()
+        if (panel.isOpen) panel.close() else if (ui.visibility == View.VISIBLE) ui.visibility = View.GONE else poke()
         return true
       }
       override fun onLongPress(e: MotionEvent) {
@@ -458,13 +461,17 @@ class PlayerActivity : Activity() {
 
   private fun decoderMenu() {
     val items = arrayOf(tr("خودکار (HW+)", "Auto (HW+)"), tr("فقط سخت‌افزاری (HW)", "Hardware (HW)"), tr("نرم‌افزاری (SW)", "Software (SW)"))
-    AlertDialog.Builder(this).setSingleChoiceItems(items, decoder) { dialog, i ->
-      dialog.dismiss()
-      decoder = i
-      prefs.edit().putInt("decoder", i).apply()
-      // stop releases the codecs, prepare picks them again at the same position
-      player.stop(); player.prepare(); player.play()
-    }.show()
+    ui.visibility = View.GONE
+    panel.open(tr("دیکودر", "Decoder"))
+    items.forEachIndexed { n, t ->
+      panel.radio(t, n == decoder) {
+        panel.close()
+        decoder = n
+        prefs.edit().putInt("decoder", n).apply()
+        // stop releases the codecs, prepare picks them again at the same position
+        player.stop(); player.prepare(); player.play()
+      }
+    }
   }
 
   private fun introMenu() {
@@ -498,39 +505,103 @@ class PlayerActivity : Activity() {
   }
 
   private fun choose(items: List<String>, f: (Int) -> Unit) {
-    AlertDialog.Builder(this).setItems(items.toTypedArray()) { _, i -> f(i) }.show()
+    ui.visibility = View.GONE
+    panel.open("")
+    items.forEachIndexed { i, t -> panel.item(t) { panel.close(); f(i) } }
   }
 
+  private fun speedPanel() {
+    ui.visibility = View.GONE
+    panel.open(tr("سرعت پخش", "Speed"))
+    val v = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
+    panel.chips(v.map { "$it×" }, v.indexOf(player.playbackParameters.speed)) { player.setPlaybackSpeed(v[it]); speedPanel() }
+  }
+
+  private fun tracks(type: Int, again: () -> Unit) {
+    var n = 0
+    for (g in player.currentTracks.groups.filter { it.type == type }) for (i in 0 until g.length) {
+      val f = g.getTrackFormat(i)
+      n++
+      val title = listOfNotNull(f.label, f.language).joinToString(" - ").ifEmpty { "$n" }
+      panel.radio(title, g.isTrackSelected(i)) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+          .setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
+        view.postDelayed({ again() }, 200)
+      }
+    }
+    panel.radio(tr("خاموش", "Disable"), player.trackSelectionParameters.disabledTrackTypes.contains(type)) {
+      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, true).build()
+      view.postDelayed({ again() }, 200)
+    }
+  }
+
+  private fun audioPanel() {
+    ui.visibility = View.GONE
+    panel.open(tr("صدا", "Audio Track"))
+    tracks(C.TRACK_TYPE_AUDIO) { audioPanel() }
+    panel.divider()
+    panel.item(tr("بهبود صدا", "Enhance audio")) { enhancer.show() }
+    panel.item(tr("اکولایزر", "Equalizer")) { equalizerMenu() }
+  }
+
+  private fun subtitlePanel() {
+    ui.visibility = View.GONE
+    panel.open(tr("زیرنویس", "Subtitle"))
+    tracks(C.TRACK_TYPE_TEXT) { subtitlePanel() }
+    panel.divider()
+    panel.item(tr("باز کردن فایل", "Open")) { panel.close(); startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 3) }
+    if (extText != null && extMime != MimeTypes.TEXT_SSA)
+      panel.stepper(tr("هماهنگی", "Synchronization"), { "${delayMs / 1000.0}s" }) { delayMs += it * 500L; loadSubtitle() }
+    fun adjust(key: String, def: Float, step: Float, lo: Float, hi: Float, title: String) =
+      panel.stepper(title, { "${Math.round(prefs.getFloat(key, def) * 1000) / 10.0}%" }) {
+        prefs.edit().putFloat(key, (prefs.getFloat(key, def) + it * step).coerceIn(lo, hi)).apply(); styleSubtitles()
+      }
+    adjust("subSize", 0.053f, 0.007f, 0.025f, 0.12f, tr("اندازه", "Size"))
+    adjust("subBottom", 0.08f, 0.05f, 0f, 0.6f, tr("ارتفاع", "Position"))
+    panel.chips(listOf(tr("سفید", "White"), tr("زرد", "Yellow"), tr("آبی", "Cyan")), prefs.getInt("subColor", 0)) { prefs.edit().putInt("subColor", it).apply(); styleSubtitles(); subtitlePanel() }
+    panel.check(tr("پس‌زمینه", "Background"), prefs.getBoolean("subBack", false)) { prefs.edit().putBoolean("subBack", it).apply(); styleSubtitles() }
+  }
+
+  private fun onOff(on: Boolean) = if (on) tr("روشن", "On") else tr("خاموش", "Off")
+
   private fun moreMenu() {
+    ui.visibility = View.GONE
+    panel.open(tr("امکانات", "More"))
     val bg = prefs.getBoolean("bg", false)
-    val menu = listOf<Pair<String, () -> Unit>>(
-      (if (pointA < 0) tr("تکرار A-B: شروع", "A-B repeat: set A") else if (pointB < 0) tr("تکرار A-B: پایان", "A-B repeat: set B") else tr("پایان تکرار A-B", "Clear A-B repeat")) to { abStep() },
-      tr("تکرار پخش", "Repeat") to {
-        choose(listOf(tr("خاموش", "Off"), tr("همین ویدیو", "This video"), tr("همه", "All"))) {
-          player.repeatMode = intArrayOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ONE, Player.REPEAT_MODE_ALL)[it]
-        }
-      },
-      (tr("پخش تصادفی: ", "Shuffle: ") + if (player.shuffleModeEnabled) tr("روشن", "On") else tr("خاموش", "Off")) to { player.shuffleModeEnabled = !player.shuffleModeEnabled },
-      tr("تایمر خواب", "Sleep timer") to { sleepMenu() },
-      (tr("پخش در پس‌زمینه: ", "Background play: ") + if (bg) tr("روشن", "On") else tr("خاموش", "Off")) to { prefs.edit().putBoolean("bg", !bg).apply() },
-      tr("ظاهر زیرنویس", "Subtitle style") to { subtitleMenu() },
-      tr("هماهنگی زیرنویس", "Subtitle sync") to { syncMenu() },
-      tr("بهبود صدا و تصویر", "Enhance audio & picture") to { enhancer.show() },
-      tr("اکولایزر", "Equalizer") to { equalizerMenu() },
-      tr("تقویت صدا", "Volume boost") to {
-        choose(listOf(tr("خاموش", "Off"), "+3 dB", "+6 dB", "+10 dB")) { i ->
-          runCatching {
-            val l = booster ?: LoudnessEnhancer(player.audioSessionId).also { booster = it }
-            l.setTargetGain(intArrayOf(0, 300, 600, 1000)[i]); l.setEnabled(i > 0)
-          }
-        }
-      },
-      tr("عکس از صحنه", "Screenshot") to { screenshot() },
-      tr("مشخصات ویدیو", "Video info") to { info() },
-      tr("دیکودر", "Decoder") to { decoderMenu() },
-      tr("تیتراژ", "Intro") to { introMenu() }
-    )
-    choose(menu.map { it.first }) { menu[it].second() }
+    fun go(f: () -> Unit): () -> Unit = { panel.close(); f() }
+    panel.grid(listOf(
+      Tile(Icon.TUNE, tr("بهبود", "Enhance")) { enhancer.show() },
+      Tile(Icon.TUNE, tr("اکولایزر", "Equalizer"), equalizer?.enabled == true) { equalizerMenu() },
+      Tile(Icon.SPEAKER, tr("تقویت صدا", "Boost")) { boostMenu() },
+      Tile(Icon.REPEAT, if (pointA < 0) "A-B" else if (pointB < 0) "A-B: B?" else "A-B ✓", pointA >= 0, go { abStep() }),
+      Tile(Icon.REPEAT, tr("تکرار", "Repeat"), player.repeatMode != Player.REPEAT_MODE_OFF) { repeatMenu() },
+      Tile(Icon.SHUFFLE, tr("تصادفی", "Shuffle"), player.shuffleModeEnabled) { player.shuffleModeEnabled = !player.shuffleModeEnabled; moreMenu() },
+      Tile(Icon.TIMER, tr("تایمر خواب", "Sleep")) { sleepMenu() },
+      Tile(Icon.HEADPHONES, tr("پس‌زمینه", "Background"), bg) { prefs.edit().putBoolean("bg", !bg).apply(); moreMenu() },
+      Tile(Icon.SUB, tr("زیرنویس", "Subtitle")) { subtitlePanel() },
+      Tile(Icon.CAMERA, tr("عکس", "Screenshot"), false, go { screenshot() }),
+      Tile(Icon.INFO, tr("مشخصات", "Info")) { info() },
+      Tile(Icon.GRID, tr("دیکودر", "Decoder")) { decoderMenu() },
+      Tile(Icon.NEXT, tr("تیتراژ", "Intro"), false, go { introMenu() })
+    ))
+  }
+
+  private fun repeatMenu() {
+    panel.open(tr("تکرار پخش", "Repeat"))
+    val modes = intArrayOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ONE, Player.REPEAT_MODE_ALL)
+    panel.chips(listOf(tr("خاموش", "Off"), tr("همین ویدیو", "This video"), tr("همه", "All")), modes.indexOf(player.repeatMode)) { player.repeatMode = modes[it]; repeatMenu() }
+  }
+
+  private var boost = 0
+  private fun boostMenu() {
+    panel.open(tr("تقویت صدا", "Volume boost"))
+    panel.chips(listOf(tr("خاموش", "Off"), "+3 dB", "+6 dB", "+10 dB"), boost) { i ->
+      runCatching {
+        val l = booster ?: LoudnessEnhancer(player.audioSessionId).also { booster = it }
+        l.setTargetGain(intArrayOf(0, 300, 600, 1000)[i]); l.setEnabled(i > 0); boost = i
+      }
+      boostMenu()
+    }
   }
 
   private fun abStep() {
@@ -540,13 +611,17 @@ class PlayerActivity : Activity() {
     else { pointA = -1; pointB = -1; toast("A-B " + tr("خاموش", "off")) }
   }
 
+  private var sleepChoice = 0
   private fun sleepMenu() {
+    panel.open(tr("تایمر خواب", "Sleep timer"))
     val minutes = intArrayOf(15, 30, 45, 60, 90)
-    val items = listOf(tr("خاموش", "Off")) + minutes.map { "$it " + tr("دقیقه", "min") } + tr("آخر همین ویدیو", "End of this video")
-    choose(items) { i ->
+    val items = listOf(tr("خاموش", "Off")) + minutes.map { "$it " + tr("دقیقه", "min") } + tr("آخر ویدیو", "End of video")
+    panel.chips(items, sleepChoice) { i ->
+      sleepChoice = i
       handler.removeCallbacks(sleep)
       player.pauseAtEndOfMediaItems = i == items.lastIndex
       if (i in 1..minutes.size) handler.postDelayed(sleep, minutes[i - 1] * 60000L)
+      sleepMenu()
     }
   }
 
@@ -560,36 +635,22 @@ class PlayerActivity : Activity() {
     v.setBottomPaddingFraction(prefs.getFloat("subBottom", 0.08f))
   }
 
-  private fun subtitleMenu() {
-    choose(listOf(tr("بزرگ‌تر", "Larger"), tr("کوچک‌تر", "Smaller"), tr("بالاتر", "Move up"), tr("پایین‌تر", "Move down"), tr("رنگ بعدی", "Next color"), tr("پس‌زمینه", "Background"))) { i ->
-      val size = prefs.getFloat("subSize", 0.053f)
-      val bottom = prefs.getFloat("subBottom", 0.08f)
-      val e = prefs.edit()
-      when (i) {
-        0 -> e.putFloat("subSize", (size + 0.007f).coerceAtMost(0.12f))
-        1 -> e.putFloat("subSize", (size - 0.007f).coerceAtLeast(0.025f))
-        2 -> e.putFloat("subBottom", (bottom + 0.05f).coerceAtMost(0.6f))
-        3 -> e.putFloat("subBottom", (bottom - 0.05f).coerceAtLeast(0f))
-        4 -> e.putInt("subColor", (prefs.getInt("subColor", 0) + 1) % 3)
-        else -> e.putBoolean("subBack", !prefs.getBoolean("subBack", false))
-      }
-      e.apply(); styleSubtitles(); subtitleMenu()
-    }
-  }
-
-  private fun syncMenu() {
-    if (extText == null || extMime == MimeTypes.TEXT_SSA) { toast(tr("فقط برای فایل SRT یا VTT", "Only for SRT or VTT files")); return }
-    val steps = longArrayOf(-1000, -500, 500, 1000)
-    choose(listOf(tr("۱ ثانیه زودتر", "1 s earlier"), tr("نیم ثانیه زودتر", "0.5 s earlier"), tr("نیم ثانیه دیرتر", "0.5 s later"), tr("۱ ثانیه دیرتر", "1 s later"))) {
-      delayMs += steps[it]; loadSubtitle(); toast("${delayMs / 1000.0}s")
-    }
-  }
-
+  private var preset = -1
   private fun equalizerMenu() {
+    ui.visibility = View.GONE
     runCatching {
       val q = equalizer ?: Equalizer(0, player.audioSessionId).also { equalizer = it }
-      val names = listOf(tr("خاموش", "Off")) + (0 until q.numberOfPresets).map { q.getPresetName(it.toShort()) }
-      choose(names) { i -> q.setEnabled(i > 0); if (i > 0) q.usePreset((i - 1).toShort()) }
+      panel.open(tr("اکولایزر", "Equalizer"))
+      panel.toggle(tr("فعال", "Enabled"), q.enabled) { q.setEnabled(it) }
+      val names = (0 until q.numberOfPresets).map { q.getPresetName(it.toShort()) }
+      panel.chips(names, preset) { q.usePreset(it.toShort()); q.setEnabled(true); preset = it; equalizerMenu() }
+      panel.divider()
+      val range = q.bandLevelRange
+      val count = q.numberOfBands.toInt()
+      val labels = (0 until count).map { val hz = q.getCenterFreq(it.toShort()) / 1000; if (hz >= 1000) "${hz / 1000}k" else "$hz" }
+      panel.bands(labels, range[0].toInt(), range[1].toInt(), (0 until count).map { q.getBandLevel(it.toShort()).toInt() }) { band, level ->
+        q.setBandLevel(band.toShort(), level.toShort()); q.setEnabled(true); preset = -1
+      }
     }.onFailure { toast(tr("در این گوشی پشتیبانی نمی‌شود", "Not supported on this phone")) }
   }
 
@@ -615,10 +676,10 @@ class PlayerActivity : Activity() {
   private fun info() {
     val f = player.videoFormat
     val text = "${name.text}\n\n${f?.width ?: "?"} × ${f?.height ?: "?"}\n${f?.sampleMimeType ?: ""}\n${time(player.duration)}"
-    AlertDialog.Builder(this).setMessage(text).show()
+    panel.open(tr("مشخصات ویدیو", "Video info")); panel.note(text)
   }
 
-  @Deprecated("back") override fun onBackPressed() { if (!locked) super.onBackPressed() }
+  @Deprecated("back") override fun onBackPressed() { if (panel.isOpen) panel.close() else if (!locked) super.onBackPressed() }
 
   private fun save() {
     val key = player.currentMediaItem?.mediaId ?: return

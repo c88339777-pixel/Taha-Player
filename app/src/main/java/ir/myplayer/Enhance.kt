@@ -1,6 +1,5 @@
 package ir.myplayer
 
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.*
 import android.os.Build
@@ -124,7 +123,7 @@ half4 main(float2 p) {
 }
 """
 
-class Enhancer(private val context: Context, val audio: VoiceProcessor, private val surface: () -> TextureView?) {
+class Enhancer(private val context: Context, val audio: VoiceProcessor, private val panel: SidePanel, private val surface: () -> TextureView?) {
   private val prefs = context.getSharedPreferences("p", 0)
   private var picture = prefs.getBoolean("enPic", false)
   private var bright = prefs.getInt("enBr", 110)
@@ -196,40 +195,20 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
   private fun toast(s: String) = Toast.makeText(context, s, Toast.LENGTH_SHORT).show()
 
   fun show() {
-    val d = context.resources.displayMetrics.density
-    val pad = (20 * d).toInt()
-    val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
-    var dialog: AlertDialog? = null
-    fun switch(t: String, on: Boolean, f: (Boolean) -> Unit) = box.addView(Switch(context).apply {
-      text = t; textSize = 18f; isChecked = on
-      setOnCheckedChangeListener { _, c -> f(c); save() }
-    })
-    fun button(t: String, f: () -> Unit) = box.addView(Button(context).apply { text = t; setOnClickListener { dialog?.dismiss(); f() } })
-    fun slider(t: String, lo: Int, hi: Int, value: Int, f: (Int) -> Unit) {
-      val title = TextView(context).apply { text = "$t: $value" }
-      box.addView(title)
-      box.addView(SeekBar(context).apply {
-        max = hi - lo; progress = value - lo
-        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-          override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { if (user) { title.text = "$t: ${lo + p}"; f(lo + p); save() } }
-          override fun onStartTrackingTouch(s: SeekBar) {}
-          override fun onStopTrackingTouch(s: SeekBar) {}
-        })
-      })
-    }
-    switch(context.tr("بهبود صدا", "Enhance audio"), audio.on) { audio.on = it }
-    button(context.tr("تنظیم خودکار صدا", "Auto audio")) { autoAudio() }
-    slider(context.tr("حذف بم و همهمه", "Rumble cut (Hz)"), 40, 300, audio.bass) { audio.bass = it; audio.dirty = true }
-    slider(context.tr("وضوح گفتگو", "Dialogue (dB)"), 0, 12, audio.voice) { audio.voice = it; audio.dirty = true }
-    slider(context.tr("مرز حذف خش (کمتر = خش کمتر)", "Hiss cut (lower = less hiss)"), 3000, 16000, audio.hiss) { audio.hiss = it; audio.dirty = true }
-    slider(context.tr("بلندی", "Gain (dB)"), 0, 12, audio.gain) { audio.gain = it }
-    switch(context.tr("بهبود تصویر", "Enhance picture"), picture) { picture = it; applyPicture() }
-    button(context.tr("تنظیم خودکار تصویر", "Auto picture")) { autoPicture() }
+    panel.open(context.tr("بهبود صدا و تصویر", "Enhance"))
+    fun slider(t: String, lo: Int, hi: Int, value: Int, set: (Int) -> Unit) = panel.slider(t, lo, hi, value) { set(it); save() }
+    panel.toggle(context.tr("بهبود صدا", "Enhance audio"), audio.on) { audio.on = it; save() }
+    panel.chips(listOf(context.tr("✨ تنظیم خودکار صدا", "✨ Auto audio")), -1, 1) { panel.close(); autoAudio() }
+    slider(context.tr("حذف همهمه", "Rumble cut"), 40, 300, audio.bass) { audio.bass = it; audio.dirty = true }
+    slider(context.tr("وضوح گفتگو", "Dialogue"), 0, 12, audio.voice) { audio.voice = it; audio.dirty = true }
+    slider(context.tr("مرز خش", "Hiss limit"), 3000, 16000, audio.hiss) { audio.hiss = it; audio.dirty = true }
+    slider(context.tr("بلندی", "Gain"), 0, 12, audio.gain) { audio.gain = it }
+    panel.divider()
+    panel.toggle(context.tr("بهبود تصویر", "Enhance picture"), picture) { picture = it; applyPicture(); save() }
+    panel.chips(listOf(context.tr("✨ تنظیم خودکار تصویر", "✨ Auto picture")), -1, 1) { autoPicture() }
     slider(context.tr("روشنایی", "Brightness"), 70, 180, bright) { bright = it; applyPicture() }
     slider(context.tr("کنتراست", "Contrast"), 70, 180, contrast) { contrast = it; applyPicture() }
     slider(context.tr("رنگ", "Color"), 0, 200, color) { color = it; applyPicture() }
     if (Build.VERSION.SDK_INT >= 33) slider(context.tr("وضوح تصویر", "Sharpness"), 0, 100, sharp) { sharp = it; applyPicture() }
-    dialog = AlertDialog.Builder(context).setView(ScrollView(context).apply { addView(box) }).show()
-    dialog.window?.setDimAmount(0f)
   }
 }
