@@ -5,7 +5,7 @@
     <activity android:name=".MainActivity" android:exported="true">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
-    <activity android:name=".PlayerActivity" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+    <activity android:name=".PlayerActivity" android:theme="@style/PlayerTheme"
       android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"/>
   </application>
 </manifest>
