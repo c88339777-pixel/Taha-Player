@@ -6,7 +6,7 @@ import android.graphics.drawable.Drawable
 // 24x24 grid: M move, L line, Z close, O circle(x y r)
 class Icon(private val d: String, private val fill: Boolean = false) : Drawable() {
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = 0xFFF0FDF4.toInt(); strokeWidth = 2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    color = Color.WHITE; strokeWidth = 2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     style = if (fill) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
   }
   private val path = Path().apply {
@@ -39,6 +39,7 @@ class Icon(private val d: String, private val fill: Boolean = false) : Drawable(
   companion object {
     const val PLAY = "M 8 5 L 19 12 L 8 19 Z"
     const val PAUSE = "M 8 5 L 8 19 M 16 5 L 16 19"
+    const val PAUSE_BOLD = "M 7 5 L 10 5 L 10 19 L 7 19 Z M 14 5 L 17 5 L 17 19 L 14 19 Z"
     const val PREV = "M 6 5 L 6 19 M 19 5 L 9 12 L 19 19 Z"
     const val NEXT = "M 18 5 L 18 19 M 5 5 L 15 12 L 5 19 Z"
     const val MORE = "O 12 5 1 O 12 12 1 O 12 19 1"

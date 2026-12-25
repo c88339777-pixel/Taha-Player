@@ -115,6 +115,8 @@ class VoiceProcessor : BaseAudioProcessor() {
     if (dirty) update()
     val channels = inputAudioFormat.channelCount
     val out = replaceOutputBuffer(input.remaining())
+    // nothing to change: copy the block as is and leave the CPU to the video
+    if (!on && !smart && !measuring) { out.put(input); out.flip(); return }
     val g = 10.0.pow(gain / 20.0)
     var ch = 0
     while (input.remaining() >= 2) {
@@ -147,10 +149,10 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
   private val grab: (Int, Int, (Bitmap?) -> Unit) -> Unit, private val switchSurface: () -> Unit) {
   private val prefs = context.getSharedPreferences("p", 0)
   private var picture = prefs.getBoolean("enPic", false)
-  private var bright = prefs.getInt("enBr", 105)
-  private var contrast = prefs.getInt("enCt", 108)
-  private var color = prefs.getInt("enSa", 108)
-  private var sharp = prefs.getInt("enSh", 15)
+  private var bright = prefs.getInt("enBr", 110)
+  private var contrast = prefs.getInt("enCt", 110)
+  private var color = prefs.getInt("enSa", 110)
+  private var sharp = prefs.getInt("enSh", 30)
   private val handler = Handler(Looper.getMainLooper())
 
   init {
@@ -167,7 +169,7 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
 
   fun applyPicture() {
     Fx.on = picture
-    Fx.bright = bright / 100f; Fx.contrast = contrast / 100f; Fx.sat = color / 100f; Fx.sharp = sharp / 300f
+    Fx.bright = bright / 100f; Fx.contrast = contrast / 100f; Fx.sat = color / 100f; Fx.sharp = sharp / 200f
   }
 
   private fun autoPicture() {
@@ -190,7 +192,7 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
     bright = (100 + (0.42 - mean) * 120).toInt().coerceIn(90, 150)
     contrast = (100 + (0.22 - spread) * 180).toInt().coerceIn(100, 140)
     color = (100 + (0.22 - sat) * 100).toInt().coerceIn(100, 140)
-    sharp = 20; picture = true
+    sharp = 30; picture = true
     applyPicture(); save(); show(); switchSurface()
   }
 
