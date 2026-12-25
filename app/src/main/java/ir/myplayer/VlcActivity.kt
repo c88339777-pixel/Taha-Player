@@ -33,7 +33,7 @@ class VlcActivity : Activity() {
   private lateinit var uris: List<Uri>
   private var index = 0
   private var descriptor: ParcelFileDescriptor? = null
-  private var resumeAt = 0L
+  private var surfaceLost = false
   private var subtitle: Uri? = null
   private var attached = false
   private var locked = false
@@ -100,7 +100,6 @@ class VlcActivity : Activity() {
       when (e.type) {
         MediaPlayer.Event.Playing -> {
           setIcon(playBtn, Icon.PAUSE_BOLD, Color.BLACK)
-          if (resumeAt > 0) { mp.time = resumeAt; resumeAt = 0 }
           subtitle?.let { mp.addSlave(IMedia.Slave.Type.Subtitle, it, true); subtitle = null }
           poke()
         }
@@ -140,7 +139,7 @@ class VlcActivity : Activity() {
     val uri = uris[i]
     val key = uri.toString()
     prefs.edit().putString("last", key).apply()
-    resumeAt = prefs.getLong(key, 0)
+    val resumeAt = prefs.getLong(key, 0)
     subtitle = null
     name.text = runCatching {
       contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
@@ -155,6 +154,8 @@ class VlcActivity : Activity() {
       } else Media(engine, uri)
       val hardware = prefs.getBoolean("vlcHw", true)
       media.setHWDecoderEnabled(hardware, false)
+      // open at the saved position, so decoding starts from a key frame instead of jumping mid-way
+      if (resumeAt > 0) media.addOption(":start-time=${resumeAt / 1000.0}")
       mp.media = media
       media.release()
       mp.play()
@@ -442,13 +443,20 @@ class VlcActivity : Activity() {
   }
 
   override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putInt("i", index) }
-  override fun onStart() { super.onStart(); if (player != null) attach() }
+  override fun onStart() {
+    super.onStart()
+    val mp = player ?: return
+    attach()
+    // the new surface has no reference picture: seek to where we are to decode from a key frame
+    if (surfaceLost && mp.length > 0) mp.time = mp.time
+    surfaceLost = false
+  }
   override fun onStop() {
     super.onStop()
     val mp = player ?: return
     save()
     if (isFinishing || !prefs.getBoolean("bg", false)) mp.pause()
-    mp.detachViews(); attached = false
+    mp.detachViews(); attached = false; surfaceLost = true
   }
   override fun onPictureInPictureModeChanged(pip: Boolean, c: Configuration) { if (pip) { ui.visibility = View.GONE; osd.visibility = View.GONE; level.visibility = View.GONE } }
   @Deprecated("back") override fun onBackPressed() { if (::panel.isInitialized && panel.isOpen) panel.close() else if (!locked) super.onBackPressed() }

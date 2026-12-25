@@ -2,7 +2,7 @@ plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
 android {
   namespace 'ir.myplayer'
   compileSdk 34
-  defaultConfig { applicationId 'ir.myplayer'; minSdk 29; targetSdk 34; ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }; versionCode 7; versionName '3.0' }
+  defaultConfig { applicationId 'ir.myplayer'; minSdk 29; targetSdk 34; ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }; versionCode 8; versionName '3.1' }
   signingConfigs {
     release {
       def key = System.getenv('KEYSTORE_FILE')

@@ -39,5 +39,5 @@ jobs:
             gh release upload "v$VERSION" "XylenPlayer-$VERSION.apk" --clobber
           else
             gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "موتور VLC در کنار Exo (از دکمه‌ی دیکودر)، انیمیشن‌های ملایم منوها"
+              --notes "رفع احتمالی خراب شدن تصویر در VLC"
           fi
