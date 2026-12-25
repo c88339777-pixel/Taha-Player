@@ -2,10 +2,8 @@ package ir.myplayer
 
 import android.content.Context
 import android.graphics.*
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.view.TextureView
 import android.widget.*
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
@@ -50,6 +48,32 @@ class VoiceProcessor : BaseAudioProcessor() {
   @Volatile var gain = 3     // dB
   @Volatile var dirty = true
 
+  @Volatile var smart = false
+  private val low = Biquad(); private val presence = Biquad(); private val high = Biquad()
+  private var eLow = 0.0; private var ePres = 0.0; private var eHigh = 0.0
+  private var level = 0.0; private var auto = 1.0; private var tick = 0
+
+  private fun coef(seconds: Double) = 1 - exp(-1.0 / (seconds * inputAudioFormat.sampleRate))
+
+  // follows the film: tone changes slowly, loudness drops fast and rises slowly
+  private fun adapt(mono: Double) {
+    val r = inputAudioFormat.sampleRate
+    val l = low.run(mono, 0); val p = presence.run(mono, 0); val h = high.run(mono, 0)
+    val slow = coef(1.0)
+    eLow += slow * (l * l - eLow); ePres += slow * (p * p - ePres); eHigh += slow * (h * h - eHigh)
+    level += coef(0.2) * (mono * mono - level)
+    val rms = sqrt(level)
+    val target = if (rms < 0.01) 1.0 else (0.12 / rms).coerceIn(0.5, 2.8)
+    auto += coef(if (target < auto) 0.03 else 1.5) * (target - auto)
+    if (++tick < r / 10) return
+    tick = 0
+    if (eLow < 1e-6) return
+    val muffled = -10 * log10((ePres + 1e-12) / eLow)
+    val hissy = 10 * log10((eHigh + 1e-12) / (ePres + 1e-12))
+    pk.peak(2500.0, ((muffled - 8) * 0.5).coerceIn(0.0, 7.0), r)
+    lp.lowPass((11000 - (hissy + 6) * 400).coerceIn(6000.0, 13000.0), r)
+  }
+
   private val hp = Biquad(); private val pk = Biquad(); private val lp = Biquad()
   // analysis bands: low, mid, clarity, hiss
   private val bands = Array(4) { Biquad() to Biquad() }
@@ -81,6 +105,8 @@ class VoiceProcessor : BaseAudioProcessor() {
     dirty = false
     val r = inputAudioFormat.sampleRate
     hp.highPass(bass.toDouble(), r); pk.peak(2500.0, voice.toDouble(), r); lp.lowPass(hiss.toDouble(), r)
+    low.lowPass(500.0, r); presence.peak(3000.0, 0.0, r); presence.highPass(2000.0, r); high.highPass(6000.0, r)
+    if (smart) { hp.highPass(90.0, r); pk.peak(2500.0, 2.0, r); lp.lowPass(11000.0, r) }
     val edges = arrayOf(40.0 to 200.0, 300.0 to 1500.0, 1800.0 to 4000.0, 6000.0 to 12000.0)
     for (i in 0 until 4) { bands[i].first.highPass(edges[i].first, r); bands[i].second.lowPass(edges[i].second, r) }
   }
@@ -97,7 +123,12 @@ class VoiceProcessor : BaseAudioProcessor() {
         for (i in 0 until 4) { val y = bands[i].second.run(bands[i].first.run(x, 0), 0); energy[i] += y * y }
         samples++
       }
-      if (on) {
+      if (smart) {
+        if (ch == 0) adapt(x)
+        x = lp.run(pk.run(hp.run(x, ch), ch), ch) * auto * g
+        val a = abs(x)
+        if (a > 0.8) x = sign(x) * (0.8 + 0.2 * tanh((a - 0.8) / 0.2))
+      } else if (on) {
         x = lp.run(pk.run(hp.run(x, ch), ch), ch) * g
         // soft limit to avoid clipping
         val a = abs(x)
@@ -109,21 +140,11 @@ class VoiceProcessor : BaseAudioProcessor() {
     out.flip()
   }
 
-  override fun onFlush() { hp.clear(); pk.clear(); lp.clear(); bands.forEach { it.first.clear(); it.second.clear() } }
+  override fun onFlush() { low.clear(); presence.clear(); high.clear(); eLow = 0.0; ePres = 0.0; eHigh = 0.0; level = 0.0; auto = 1.0; hp.clear(); pk.clear(); lp.clear(); bands.forEach { it.first.clear(); it.second.clear() } }
 }
 
-private const val SHARPEN = """
-uniform shader image;
-uniform float k;
-half4 main(float2 p) {
-  half4 c = image.eval(p);
-  half3 n = image.eval(p + float2(1.5, 0)).rgb + image.eval(p - float2(1.5, 0)).rgb
-          + image.eval(p + float2(0, 1.5)).rgb + image.eval(p - float2(0, 1.5)).rgb;
-  return half4(clamp(c.rgb + k * (4.0 * c.rgb - n), 0.0, 1.0), c.a);
-}
-"""
-
-class Enhancer(private val context: Context, val audio: VoiceProcessor, private val panel: SidePanel, private val surface: () -> TextureView?) {
+class Enhancer(private val context: Context, val audio: VoiceProcessor, private val panel: SidePanel,
+  private val grab: (Int, Int, (Bitmap?) -> Unit) -> Unit, private val switchSurface: () -> Unit) {
   private val prefs = context.getSharedPreferences("p", 0)
   private var picture = prefs.getBoolean("enPic", false)
   private var bright = prefs.getInt("enBr", 110)
@@ -134,37 +155,27 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
 
   init {
     audio.on = prefs.getBoolean("enAudio", false)
+    audio.smart = prefs.getBoolean("enSmart", false)
     audio.bass = prefs.getInt("enBass", 120); audio.voice = prefs.getInt("enVoice", 5)
     audio.hiss = prefs.getInt("enHiss", 10000); audio.gain = prefs.getInt("enGain", 3)
   }
 
   private fun save() {
     prefs.edit().putBoolean("enPic", picture).putInt("enBr", bright).putInt("enCt", contrast).putInt("enSa", color).putInt("enSh", sharp)
-      .putBoolean("enAudio", audio.on).putInt("enBass", audio.bass).putInt("enVoice", audio.voice).putInt("enHiss", audio.hiss).putInt("enGain", audio.gain).apply()
+      .putBoolean("enAudio", audio.on).putBoolean("enSmart", audio.smart).putInt("enBass", audio.bass).putInt("enVoice", audio.voice).putInt("enHiss", audio.hiss).putInt("enGain", audio.gain).apply()
   }
 
   fun applyPicture() {
-    val v = surface() ?: return
-    val paint = Paint()
-    if (picture) {
-      val m = ColorMatrix().apply { setSaturation(color / 100f) }
-      val c = contrast / 100f
-      val s = c * bright / 100f
-      val t = 128f * (1 - c)
-      m.postConcat(ColorMatrix(floatArrayOf(s, 0f, 0f, 0f, t, 0f, s, 0f, 0f, t, 0f, 0f, s, 0f, t, 0f, 0f, 0f, 1f, 0f)))
-      paint.colorFilter = ColorMatrixColorFilter(m)
-    }
-    v.setLayerPaint(paint)
-    if (Build.VERSION.SDK_INT >= 33) {
-      v.setRenderEffect(if (picture && sharp > 0) {
-        val shader = RuntimeShader(SHARPEN).apply { setFloatUniform("k", sharp / 200f) }
-        RenderEffect.createRuntimeShaderEffect(shader, "image")
-      } else null)
-    }
+    Fx.on = picture
+    Fx.bright = bright / 100f; Fx.contrast = contrast / 100f; Fx.sat = color / 100f; Fx.sharp = sharp / 200f
   }
 
   private fun autoPicture() {
-    val frame = surface()?.getBitmap(160, 90) ?: return toast(context.tr("فیلم را پخش کن", "Play the video first"))
+    Fx.on = false // measure the original picture, not the enhanced one
+    handler.postDelayed({ grab(160, 90) { if (it == null) toast(context.tr("فیلم را پخش کن", "Play the video first")) else tune(it); applyPicture() } }, 200)
+  }
+
+  private fun tune(frame: Bitmap) {
     val px = IntArray(160 * 90)
     frame.getPixels(px, 0, 160, 0, 0, 160, 90)
     var mean = 0.0; var sq = 0.0; var sat = 0.0
@@ -180,7 +191,7 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
     contrast = (100 + (0.22 - spread) * 180).toInt().coerceIn(100, 140)
     color = (100 + (0.22 - sat) * 100).toInt().coerceIn(100, 140)
     sharp = 30; picture = true
-    applyPicture(); save(); show()
+    applyPicture(); save(); show(); switchSurface()
   }
 
   private fun autoAudio() {
@@ -197,6 +208,7 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
   fun show() {
     panel.open(context.tr("بهبود صدا و تصویر", "Enhance"))
     fun slider(t: String, lo: Int, hi: Int, value: Int, set: (Int) -> Unit) = panel.slider(t, lo, hi, value) { set(it); save() }
+    panel.toggle(context.tr("صدای هوشمند (خودکار برای همه‌ی صحنه‌ها)", "Smart audio"), audio.smart) { audio.smart = it; audio.dirty = true; save() }
     panel.toggle(context.tr("بهبود صدا", "Enhance audio"), audio.on) { audio.on = it; save() }
     panel.chips(listOf(context.tr("✨ تنظیم خودکار صدا", "✨ Auto audio")), -1, 1) { panel.close(); autoAudio() }
     slider(context.tr("حذف همهمه", "Rumble cut"), 20, 1000, audio.bass) { audio.bass = it; audio.dirty = true }
@@ -204,11 +216,11 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
     slider(context.tr("مرز خش", "Hiss limit"), 1000, 20000, audio.hiss) { audio.hiss = it; audio.dirty = true }
     slider(context.tr("بلندی", "Gain"), -12, 24, audio.gain) { audio.gain = it }
     panel.divider()
-    panel.toggle(context.tr("بهبود تصویر", "Enhance picture"), picture) { picture = it; applyPicture(); save() }
+    panel.toggle(context.tr("بهبود تصویر", "Enhance picture"), picture) { picture = it; applyPicture(); save(); switchSurface() }
     panel.chips(listOf(context.tr("✨ تنظیم خودکار تصویر", "✨ Auto picture")), -1, 1) { autoPicture() }
     slider(context.tr("روشنایی", "Brightness"), 0, 300, bright) { bright = it; applyPicture() }
     slider(context.tr("کنتراست", "Contrast"), 0, 300, contrast) { contrast = it; applyPicture() }
     slider(context.tr("رنگ", "Color"), 0, 300, color) { color = it; applyPicture() }
-    if (Build.VERSION.SDK_INT >= 33) slider(context.tr("وضوح تصویر", "Sharpness"), 0, 100, sharp) { sharp = it; applyPicture() }
+    slider(context.tr("وضوح تصویر", "Sharpness"), 0, 100, sharp) { sharp = it; applyPicture() }
   }
 }

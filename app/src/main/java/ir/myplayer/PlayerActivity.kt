@@ -19,6 +19,8 @@ import android.view.*
 import android.widget.*
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -84,6 +86,9 @@ class PlayerActivity : Activity() {
   }
 
   private var decoder = 0
+  private var decoderName = ""
+  // the GPU effect is installed only while picture enhancement is on
+  private var textured = false
   private val voice = VoiceProcessor()
   private lateinit var enhancer: Enhancer
   private lateinit var panel: SidePanel
@@ -142,13 +147,19 @@ class PlayerActivity : Activity() {
       .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
     player = ExoPlayer.Builder(this, renderers).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
     player.setAudioAttributes(AudioAttributes.DEFAULT, true)
+    textured = prefs.getBoolean("enPic", false)
     view = layoutInflater.inflate(R.layout.player_view, null) as PlayerView
+    player.addAnalyticsListener(object : AnalyticsListener {
+      override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+        this@PlayerActivity.decoderName = decoderName
+      }
+    })
     view.player = player; view.useController = false
     val root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(Color.BLACK) }
     root.addView(view)
     buildUi(root)
     panel = SidePanel(this, root)
-    enhancer = Enhancer(this, voice, panel) { view.videoSurfaceView as? TextureView }
+    enhancer = Enhancer(this, voice, panel, ::grab, ::switchSurface)
     enhancer.applyPicture()
     setContentView(root)
     window.setBackgroundDrawableResource(android.R.color.black)
@@ -187,6 +198,16 @@ class PlayerActivity : Activity() {
       }
     })
     player.setMediaItems(uris.map { MediaItem.Builder().setUri(it).setMediaId(it.toString()).build() }, intent.getIntExtra("i", 0), 0)
+    if (textured) player.setVideoEffects(listOf(Fx))
+    player.addListener(object : Player.Listener {
+      override fun onPlayerError(error: PlaybackException) {
+        if (!textured) return
+        // this phone or video cannot run the effect: go back to plain playback
+        prefs.edit().putBoolean("enPic", false).apply()
+        toast(tr("بهبود تصویر روی این فیلم کار نمی‌کند", "Picture enhancement failed on this video"))
+        switchSurface()
+      }
+    })
     player.prepare(); player.play()
   }
 
@@ -257,8 +278,12 @@ class PlayerActivity : Activity() {
     val seek = SeekBar(this).apply { max = 1000; progressTintList = android.content.res.ColorStateList.valueOf(ACCENT); thumbTintList = progressTintList }
     seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
       override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { if (user && player.duration > 0) { player.seekTo(player.duration * p / 1000); showFrame(player.duration * p / 1000); poke() } }
-      override fun onStartTrackingTouch(s: SeekBar) { preview?.visibility = View.VISIBLE; showFrame(player.currentPosition) }
-      override fun onStopTrackingTouch(s: SeekBar) { preview?.visibility = View.GONE }
+      override fun onStartTrackingTouch(s: SeekBar) { player.setSeekParameters(SeekParameters.CLOSEST_SYNC); preview?.visibility = View.VISIBLE; showFrame(player.currentPosition) }
+      override fun onStopTrackingTouch(s: SeekBar) {
+        preview?.visibility = View.GONE
+        player.setSeekParameters(SeekParameters.EXACT)
+        if (player.duration > 0) player.seekTo(player.duration * s.progress / 1000)
+      }
     })
     refresh = {
       val now = player.currentPosition
@@ -667,14 +692,26 @@ class PlayerActivity : Activity() {
     }.onFailure { toast(tr("در این گوشی پشتیبانی نمی‌شود", "Not supported on this phone")) }
   }
 
+  private fun grab(w: Int, h: Int, done: (Bitmap?) -> Unit) {
+    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val v = view.videoSurfaceView
+    if (v is SurfaceView && v.holder.surface.isValid)
+      PixelCopy.request(v, bitmap, { done(if (it == PixelCopy.SUCCESS) bitmap else null) }, handler)
+    else done(null)
+  }
+
+  private fun switchSurface() {
+    if (textured == prefs.getBoolean("enPic", false)) return
+    save()
+    intent.putExtra("i", player.currentMediaItemIndex)
+    recreate()
+  }
+
   private fun screenshot() {
-    val surface = view.videoSurfaceView as? TextureView ?: return
     val size = player.videoSize
     if (size.width == 0) return
-    val shot = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
-    surface.getBitmap(shot)
-      var ok = false
-      ok = runCatching {
+    grab(size.width, size.height) { shot ->
+      val ok = shot != null && runCatching {
         val values = ContentValues().apply {
           put(MediaStore.Images.Media.DISPLAY_NAME, "xylen_${System.currentTimeMillis()}.png")
           put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -684,11 +721,12 @@ class PlayerActivity : Activity() {
         contentResolver.openOutputStream(uri)!!.use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
       }.isSuccess
       toast(if (ok) tr("ذخیره شد", "Saved") else tr("ناموفق", "Failed"))
+    }
   }
 
   private fun info() {
     val f = player.videoFormat
-    val text = "${name.text}\n\n${f?.width ?: "?"} × ${f?.height ?: "?"}\n${f?.sampleMimeType ?: ""}\n${time(player.duration)}"
+    val text = "${name.text}\n\n${f?.width ?: "?"} × ${f?.height ?: "?"}\n${f?.sampleMimeType ?: ""}\n${time(player.duration)}\n${f?.frameRate ?: "?"} fps\n$decoderName\n" + tr("فریم‌های جاافتاده: ", "Dropped frames: ") + (player.videoDecoderCounters?.droppedBufferCount ?: 0)
     panel.open(tr("مشخصات ویدیو", "Video info")); panel.note(text)
   }
 
