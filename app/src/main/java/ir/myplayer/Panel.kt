@@ -45,22 +45,6 @@ class SidePanel(private val a: Activity, root: FrameLayout) {
   fun radio(t: String, checked: Boolean, f: () -> Unit) = choice(RadioButton(a), t, checked) { f() }
   fun check(t: String, checked: Boolean, f: (Boolean) -> Unit) = choice(CheckBox(a), t, checked, f)
 
-  // label  (-)  value  (+)
-  fun stepper(t: String, value: () -> String, step: (Int) -> Unit) {
-    val row = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, dp(6)) }
-    val shown = text(value()).apply { gravity = Gravity.CENTER }
-    fun round(sign: String, d: Int) = text(sign, 22f).apply {
-      gravity = Gravity.CENTER; setPadding(0, 0, 0, 0)
-      background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33FFFFFF) }
-      setOnClickListener { step(d); shown.text = value() }
-    }
-    row.addView(text(t), LinearLayout.LayoutParams(0, -2, 1f))
-    row.addView(round("−", -1), LinearLayout.LayoutParams(dp(40), dp(40)))
-    row.addView(shown, LinearLayout.LayoutParams(dp(72), -2))
-    row.addView(round("+", 1), LinearLayout.LayoutParams(dp(40), dp(40)))
-    list.addView(row)
-  }
-
   private fun pill(on: Boolean) = GradientDrawable().apply { setColor(if (on) ACCENT else 0x26FFFFFF); cornerRadius = dp(14).toFloat() }
 
   // rounded choice buttons, a few per row
@@ -107,13 +91,43 @@ class SidePanel(private val a: Activity, root: FrameLayout) {
     override fun onStopTrackingTouch(s: SeekBar) {}
   }
 
-  fun slider(t: String, lo: Int, hi: Int, value: Int, f: (Int) -> Unit) {
-    val title = text("$t   $value", 14f).apply { setPadding(0, dp(10), 0, 0) }
-    list.addView(title)
-    list.addView(tinted(SeekBar(a)).apply {
-      max = hi - lo; progress = value - lo
-      setOnSeekBarChangeListener(listener { title.text = "$t   ${lo + it}"; f(lo + it) })
-    }, LinearLayout.LayoutParams(-1, dp(36)))
+  fun slider(t: String, lo: Int, hi: Int, value: Int, f: (Int) -> Unit) =
+    number(t, value.toDouble(), lo.toDouble(), hi.toDouble(), 1.0, "") { f(Math.round(it).toInt()) }
+
+  private fun show(v: Double) = if (v == Math.rint(v)) "${v.toLong()}" else "${Math.round(v * 100) / 100.0}"
+
+  fun number(t: String, value: Double, lo: Double, hi: Double, step: Double, unit: String, f: (Double) -> Unit) {
+    var now = value
+    val row = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }
+    val shown = text("", 15f).apply { gravity = Gravity.CENTER; setTextColor(ACCENT) }
+    val bar = tinted(SeekBar(a)).apply { max = Math.round((hi - lo) / step).toInt() }
+    fun paint() { shown.text = show(now) + unit; bar.progress = Math.round((now - lo) / step).toInt() }
+    fun change(v: Double) { now = v.coerceIn(lo, hi); paint(); f(now) }
+    fun round(sign: String, d: Int) = text(sign, 20f).apply {
+      gravity = Gravity.CENTER; setPadding(0, 0, 0, 0)
+      background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33FFFFFF) }
+      setOnClickListener { change(Math.round((now + d * step) * 1000) / 1000.0) }
+    }
+    shown.setOnClickListener { ask("$t ($lo … $hi)", show(now)) { change(it) } }
+    row.addView(text(t, 14f), LinearLayout.LayoutParams(0, -2, 1f))
+    row.addView(round("−", -1), LinearLayout.LayoutParams(dp(36), dp(36)))
+    row.addView(shown, LinearLayout.LayoutParams(dp(84), -2))
+    row.addView(round("+", 1), LinearLayout.LayoutParams(dp(36), dp(36)))
+    list.addView(row)
+    paint()
+    bar.setOnSeekBarChangeListener(listener { change(Math.round((lo + it * step) * 1000) / 1000.0) })
+    list.addView(bar, LinearLayout.LayoutParams(-1, dp(32)))
+  }
+
+  // type an exact value
+  fun ask(title: String, current: String, f: (Double) -> Unit) {
+    val input = EditText(a).apply {
+      setText(current); selectAll()
+      inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+    }
+    android.app.AlertDialog.Builder(a).setTitle(title).setView(input)
+      .setPositiveButton("OK") { _, _ -> input.text.toString().replace('٫', '.').toDoubleOrNull()?.let(f) }
+      .setNegativeButton(android.R.string.cancel, null).show()
   }
 
   fun toggle(t: String, on: Boolean, f: (Boolean) -> Unit) = list.addView(Switch(a).apply {
@@ -133,6 +147,12 @@ class SidePanel(private val a: Activity, root: FrameLayout) {
         setOnSeekBarChangeListener(listener { shown.text = "${(lo + it) / 100}"; f(i, lo + it) })
         // stop the panel from scrolling while dragging
         setOnTouchListener { v, _ -> v.parent.requestDisallowInterceptTouchEvent(true); false }
+      }
+      shown.setOnClickListener {
+        ask("$label (dB)", "${(lo + bar.progress) / 100}") { db ->
+          val level = Math.round(db * 100).toInt().coerceIn(lo, hi)
+          bar.progress = level - lo; shown.text = "${level / 100}"; f(i, level)
+        }
       }
       val holder = FrameLayout(a).apply { clipChildren = false; addView(bar, FrameLayout.LayoutParams(dp(150), dp(40), Gravity.CENTER)) }
       column.addView(shown); column.addView(holder, LinearLayout.LayoutParams(-1, dp(160)))

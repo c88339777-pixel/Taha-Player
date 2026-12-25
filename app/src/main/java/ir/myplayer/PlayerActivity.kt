@@ -107,6 +107,7 @@ class PlayerActivity : Activity() {
   private var equalizer: Equalizer? = null
   private var booster: LoudnessEnhancer? = null
   private val sleep = Runnable { player.pause() }
+  private val reloadSub = Runnable { loadSubtitle() }
   private val abLoop = object : Runnable {
     override fun run() {
       if (pointB > pointA && pointA >= 0 && player.currentPosition >= pointB) player.seekTo(pointA)
@@ -282,6 +283,7 @@ class PlayerActivity : Activity() {
         if (w < 4) mode = w else aspect = w - 4
         zoom = 1f; applyMode(); saveView(); toast(items[w])
       }
+      panel.number(tr("اندازه‌ی تصویر", "Picture size"), Math.round(zoom * 100).toDouble(), 25.0, 400.0, 1.0, "%") { applyZoom((it / 100).toFloat()); saveView() }
       true
     }
     tools.addView(fit)
@@ -515,6 +517,7 @@ class PlayerActivity : Activity() {
     panel.open(tr("سرعت پخش", "Speed"))
     val v = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
     panel.chips(v.map { "$it×" }, v.indexOf(player.playbackParameters.speed)) { player.setPlaybackSpeed(v[it]); speedPanel() }
+    panel.number(tr("سرعت دلخواه", "Custom"), player.playbackParameters.speed.toDouble(), 0.1, 8.0, 0.05, "×") { player.setPlaybackSpeed(it.toFloat()) }
   }
 
   private fun tracks(type: Int, again: () -> Unit) {
@@ -551,13 +554,16 @@ class PlayerActivity : Activity() {
     panel.divider()
     panel.item(tr("باز کردن فایل", "Open")) { panel.close(); startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 3) }
     if (extText != null && extMime != MimeTypes.TEXT_SSA)
-      panel.stepper(tr("هماهنگی", "Synchronization"), { "${delayMs / 1000.0}s" }) { delayMs += it * 500L; loadSubtitle() }
-    fun adjust(key: String, def: Float, step: Float, lo: Float, hi: Float, title: String) =
-      panel.stepper(title, { "${Math.round(prefs.getFloat(key, def) * 1000) / 10.0}%" }) {
-        prefs.edit().putFloat(key, (prefs.getFloat(key, def) + it * step).coerceIn(lo, hi)).apply(); styleSubtitles()
+      panel.number(tr("هماهنگی", "Synchronization"), delayMs / 1000.0, -600.0, 600.0, 0.1, "s") {
+        delayMs = Math.round(it * 1000)
+        handler.removeCallbacks(reloadSub); handler.postDelayed(reloadSub, 300)
       }
-    adjust("subSize", 0.053f, 0.007f, 0.025f, 0.12f, tr("اندازه", "Size"))
-    adjust("subBottom", 0.08f, 0.05f, 0f, 0.6f, tr("ارتفاع", "Position"))
+    fun adjust(key: String, def: Float, lo: Double, hi: Double, title: String) =
+      panel.number(title, Math.round(prefs.getFloat(key, def) * 1000) / 10.0, lo, hi, 0.1, "%") {
+        prefs.edit().putFloat(key, (it / 100).toFloat()).apply(); styleSubtitles()
+      }
+    adjust("subSize", 0.053f, 1.0, 30.0, tr("اندازه", "Size"))
+    adjust("subBottom", 0.08f, 0.0, 90.0, tr("ارتفاع", "Position"))
     panel.chips(listOf(tr("سفید", "White"), tr("زرد", "Yellow"), tr("آبی", "Cyan")), prefs.getInt("subColor", 0)) { prefs.edit().putInt("subColor", it).apply(); styleSubtitles(); subtitlePanel() }
     panel.check(tr("پس‌زمینه", "Background"), prefs.getBoolean("subBack", false)) { prefs.edit().putBoolean("subBack", it).apply(); styleSubtitles() }
   }
@@ -592,15 +598,14 @@ class PlayerActivity : Activity() {
     panel.chips(listOf(tr("خاموش", "Off"), tr("همین ویدیو", "This video"), tr("همه", "All")), modes.indexOf(player.repeatMode)) { player.repeatMode = modes[it]; repeatMenu() }
   }
 
-  private var boost = 0
+  private var boost = 0.0
   private fun boostMenu() {
     panel.open(tr("تقویت صدا", "Volume boost"))
-    panel.chips(listOf(tr("خاموش", "Off"), "+3 dB", "+6 dB", "+10 dB"), boost) { i ->
+    panel.number(tr("تقویت", "Boost"), boost, 0.0, 30.0, 0.5, " dB") {
       runCatching {
-        val l = booster ?: LoudnessEnhancer(player.audioSessionId).also { booster = it }
-        l.setTargetGain(intArrayOf(0, 300, 600, 1000)[i]); l.setEnabled(i > 0); boost = i
+        val l = booster ?: LoudnessEnhancer(player.audioSessionId).also { e -> booster = e }
+        l.setTargetGain(Math.round(it * 100).toInt()); l.setEnabled(it > 0); boost = it
       }
-      boostMenu()
     }
   }
 
@@ -622,6 +627,14 @@ class PlayerActivity : Activity() {
       player.pauseAtEndOfMediaItems = i == items.lastIndex
       if (i in 1..minutes.size) handler.postDelayed(sleep, minutes[i - 1] * 60000L)
       sleepMenu()
+    }
+    panel.item(tr("⌨ زمان دلخواه (دقیقه)", "⌨ Custom minutes")) {
+      panel.ask(tr("دقیقه", "Minutes"), "20") {
+        sleepChoice = -1
+        handler.removeCallbacks(sleep); player.pauseAtEndOfMediaItems = false
+        if (it > 0) handler.postDelayed(sleep, (it * 60000).toLong())
+        toast(tr("تنظیم شد", "Set"))
+      }
     }
   }
 

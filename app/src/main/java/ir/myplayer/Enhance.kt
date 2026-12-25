@@ -199,16 +199,16 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
     fun slider(t: String, lo: Int, hi: Int, value: Int, set: (Int) -> Unit) = panel.slider(t, lo, hi, value) { set(it); save() }
     panel.toggle(context.tr("بهبود صدا", "Enhance audio"), audio.on) { audio.on = it; save() }
     panel.chips(listOf(context.tr("✨ تنظیم خودکار صدا", "✨ Auto audio")), -1, 1) { panel.close(); autoAudio() }
-    slider(context.tr("حذف همهمه", "Rumble cut"), 40, 300, audio.bass) { audio.bass = it; audio.dirty = true }
-    slider(context.tr("وضوح گفتگو", "Dialogue"), 0, 12, audio.voice) { audio.voice = it; audio.dirty = true }
-    slider(context.tr("مرز خش", "Hiss limit"), 3000, 16000, audio.hiss) { audio.hiss = it; audio.dirty = true }
-    slider(context.tr("بلندی", "Gain"), 0, 12, audio.gain) { audio.gain = it }
+    slider(context.tr("حذف همهمه", "Rumble cut"), 20, 1000, audio.bass) { audio.bass = it; audio.dirty = true }
+    slider(context.tr("وضوح گفتگو", "Dialogue"), -12, 24, audio.voice) { audio.voice = it; audio.dirty = true }
+    slider(context.tr("مرز خش", "Hiss limit"), 1000, 20000, audio.hiss) { audio.hiss = it; audio.dirty = true }
+    slider(context.tr("بلندی", "Gain"), -12, 24, audio.gain) { audio.gain = it }
     panel.divider()
     panel.toggle(context.tr("بهبود تصویر", "Enhance picture"), picture) { picture = it; applyPicture(); save() }
     panel.chips(listOf(context.tr("✨ تنظیم خودکار تصویر", "✨ Auto picture")), -1, 1) { autoPicture() }
-    slider(context.tr("روشنایی", "Brightness"), 70, 180, bright) { bright = it; applyPicture() }
-    slider(context.tr("کنتراست", "Contrast"), 70, 180, contrast) { contrast = it; applyPicture() }
-    slider(context.tr("رنگ", "Color"), 0, 200, color) { color = it; applyPicture() }
+    slider(context.tr("روشنایی", "Brightness"), 0, 300, bright) { bright = it; applyPicture() }
+    slider(context.tr("کنتراست", "Contrast"), 0, 300, contrast) { contrast = it; applyPicture() }
+    slider(context.tr("رنگ", "Color"), 0, 300, color) { color = it; applyPicture() }
     if (Build.VERSION.SDK_INT >= 33) slider(context.tr("وضوح تصویر", "Sharpness"), 0, 100, sharp) { sharp = it; applyPicture() }
   }
 }
