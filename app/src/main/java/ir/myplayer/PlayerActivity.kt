@@ -304,7 +304,10 @@ class PlayerActivity : Activity() {
   private fun hevc10(): String {
     val found = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
       !codec.isEncoder && codec.isHardwareAccelerated && codec.supportedTypes.any { it.equals("video/hevc", true) } &&
-        codec.getCapabilitiesForType("video/hevc").profileLevels.any { it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 }
+        codec.getCapabilitiesForType("video/hevc").profileLevels.any {
+          it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 || it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 ||
+            it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus
+        }
     }
     return "HEVC 10-bit HW: " + if (found) tr("دارد", "yes") else tr("ندارد", "no")
   }

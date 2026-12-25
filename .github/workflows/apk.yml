@@ -39,5 +39,5 @@ jobs:
             gh release upload "v$VERSION" "XylenPlayer-$VERSION.apk" --clobber
           else
             gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "آیکون به جای متن، گزارش خطای پخش، موتور پخش مثل نسخه‌ی اصلی، لیست ویدیو سریع‌تر"
+              --notes "رفع خطای پخش نشدن فیلم (ERROR_CODE_FAILED_RUNTIME_CHECK)"
           fi

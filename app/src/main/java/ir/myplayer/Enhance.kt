@@ -112,6 +112,8 @@ class VoiceProcessor : BaseAudioProcessor() {
   }
 
   override fun queueInput(input: ByteBuffer) {
+    // the sink also hands over the shared empty buffer, which must not be copied into itself
+    if (!input.hasRemaining()) return
     if (dirty) update()
     val channels = inputAudioFormat.channelCount
     val out = replaceOutputBuffer(input.remaining())
