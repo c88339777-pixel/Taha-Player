@@ -133,7 +133,7 @@ class PlayerActivity : Activity() {
   private lateinit var restartChip: TextView
   private lateinit var speedKey: TextView
   private lateinit var decoderKey: TextView
-  private val hideLevel = Runnable { level.visibility = View.GONE }
+  private val hideLevel = Runnable { level.fadeOut() }
   private val hideRestart = Runnable { restartChip.visibility = View.GONE }
   private val face by lazy {
     // optional: drop res/font/vazirmatn.ttf into the project to use the design font
@@ -209,6 +209,7 @@ class PlayerActivity : Activity() {
     @Suppress("DEPRECATION")
     uris = intent.getParcelableArrayListExtra<Uri>("uris") ?: listOfNotNull(intent.data)
     if (uris.isEmpty()) { finish(); return }
+    if (prefs.getInt("engine", 0) == 1) { startVlc(intent.getIntExtra("i", 0)); return }
     loadSkin()
     decoder = prefs.getInt("decoder", 0)
     val selector = MediaCodecSelector { type, secure, tunneling ->
@@ -313,7 +314,10 @@ class PlayerActivity : Activity() {
   private lateinit var name: TextView
   private lateinit var playBtn: View
   private val handler = Handler(Looper.getMainLooper())
-  private val hide = Runnable { if (player.isPlaying) ui.visibility = View.GONE }
+  private val hide = Runnable { if (player.isPlaying) hideUi() }
+  private lateinit var topBar: View
+  private lateinit var bottomBar: View
+  private fun hideUi() = ui.fadeOut()
   private val hideOsd = Runnable { osd.visibility = View.GONE }
   private var refresh = {}
   private val tick = object : Runnable { override fun run() { refresh(); handler.postDelayed(this, 500) } }
@@ -358,7 +362,7 @@ class PlayerActivity : Activity() {
   private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
   private fun round(c: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(40).toFloat() }
   private fun time(ms: Long): String { val s = ms.coerceAtLeast(0) / 1000; return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
-  private fun poke() { if (locked) ui.visibility = View.VISIBLE else ui.visibility = View.VISIBLE; handler.removeCallbacks(hide); handler.postDelayed(hide, 4000) }
+  private fun poke() { ui.fadeIn(); if (!locked) { topBar.fadeIn(-dp(24).toFloat()); bottomBar.fadeIn(dp(24).toFloat()) }; handler.removeCallbacks(hide); handler.postDelayed(hide, 4000) }
   private fun toast(s: String, big: Boolean = false) {
     osd.text = s; osd.textSize = if (big) 40f else 20f
     osd.background = if (big) null else round(0xBB000000.toInt())
@@ -398,6 +402,7 @@ class PlayerActivity : Activity() {
       layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { setMargins(dp(2), 0, dp(2), 0) }
       contentDescription = what
       setOnClickListener { f(); poke() }
+      pressable()
     }
 
     // an icon button, its name shows on long press
@@ -504,6 +509,7 @@ class PlayerActivity : Activity() {
       }
     }
 
+    topBar = top; bottomBar = bottom
     ui.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
     ui.addView(column, FrameLayout.LayoutParams(dp(64), -2, Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(80); rightMargin = dp(14) })
     ui.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
@@ -544,14 +550,14 @@ class PlayerActivity : Activity() {
     val d = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
       override fun onDown(e: MotionEvent): Boolean { acc = 0f; axis = 0; scrubTo = -1; return true }
       override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-        if (panel.isOpen) panel.close() else if (ui.visibility == View.VISIBLE) ui.visibility = View.GONE else poke()
+        if (panel.isOpen) panel.close() else if (ui.isShowing) hideUi() else poke()
         return true
       }
       override fun onLongPress(e: MotionEvent) {
         if (locked || !player.isPlaying) return
         oldSpeed = player.playbackParameters.speed
         player.setPlaybackSpeed(2f)
-        toast("2×"); handler.removeCallbacks(hideOsd); ui.visibility = View.GONE
+        toast("2×"); handler.removeCallbacks(hideOsd); hideUi()
       }
       override fun onDoubleTap(e: MotionEvent): Boolean {
         if (!locked) {
@@ -593,7 +599,7 @@ class PlayerActivity : Activity() {
         val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
         d.onTouchEvent(cancel); cancel.recycle()
         if (oldSpeed > 0) { player.setPlaybackSpeed(oldSpeed); oldSpeed = 0f }
-        ui.visibility = View.GONE
+        hideUi()
       }
       if (multi) return@setOnTouchListener true
       if (oldSpeed > 0 && (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)) {
@@ -625,7 +631,7 @@ class PlayerActivity : Activity() {
     level.set(label, value)
     (level.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER_VERTICAL or if (left) Gravity.LEFT else Gravity.RIGHT
     level.requestLayout()
-    level.visibility = View.VISIBLE
+    level.fadeIn()
     handler.removeCallbacks(hideLevel); handler.postDelayed(hideLevel, 900)
   }
 
@@ -734,9 +740,15 @@ class PlayerActivity : Activity() {
     view.post { if (currentKey == key) loadSubtitle() }
   }
 
+  private fun startVlc(i: Int) {
+    startActivity(Intent(intent).setClass(this, VlcActivity::class.java).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      .putParcelableArrayListExtra("uris", ArrayList(uris)).putExtra("i", i))
+    finish()
+  }
+
   private fun decoderMenu() {
     val items = arrayOf(tr("خودکار (HW+)", "Auto (HW+)"), tr("فقط سخت‌افزاری (HW)", "Hardware (HW)"), tr("نرم‌افزاری (SW)", "Software (SW)"))
-    ui.visibility = View.GONE
+    hideUi()
     panel.open(tr("دیکودر", "Decoder"))
     items.forEachIndexed { n, t ->
       panel.radio(t, n == decoder) {
@@ -747,6 +759,11 @@ class PlayerActivity : Activity() {
         // stop releases the codecs, prepare picks them again at the same position
         player.stop(); player.prepare(); player.play()
       }
+    }
+    panel.radio(tr("موتور VLC", "VLC engine"), false) {
+      save()
+      prefs.edit().putInt("engine", 1).apply()
+      startVlc(player.currentMediaItemIndex)
     }
   }
 
@@ -781,13 +798,13 @@ class PlayerActivity : Activity() {
   }
 
   private fun choose(items: List<String>, f: (Int) -> Unit) {
-    ui.visibility = View.GONE
+    hideUi()
     panel.open("")
     items.forEachIndexed { i, t -> panel.item(t) { panel.close(); f(i) } }
   }
 
   private fun speedPanel() {
-    ui.visibility = View.GONE
+    hideUi()
     panel.open(tr("سرعت پخش", "Speed"))
     val v = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
     panel.chips(v.map { "$it×" }, v.indexOf(player.playbackParameters.speed)) { player.setPlaybackSpeed(v[it]); speedPanel() }
@@ -813,7 +830,7 @@ class PlayerActivity : Activity() {
   }
 
   private fun audioPanel() {
-    ui.visibility = View.GONE
+    hideUi()
     panel.open(tr("صدا", "Audio Track"))
     tracks(C.TRACK_TYPE_AUDIO) { audioPanel() }
     panel.divider()
@@ -822,7 +839,7 @@ class PlayerActivity : Activity() {
   }
 
   private fun subtitlePanel() {
-    ui.visibility = View.GONE
+    hideUi()
     panel.open(tr("زیرنویس", "Subtitle"))
     tracks(C.TRACK_TYPE_TEXT) { subtitlePanel() }
     panel.divider()
@@ -845,7 +862,7 @@ class PlayerActivity : Activity() {
   private fun onOff(on: Boolean) = if (on) tr("روشن", "On") else tr("خاموش", "Off")
 
   private fun moreMenu() {
-    ui.visibility = View.GONE
+    hideUi()
     panel.open(tr("امکانات", "More"))
     val bg = prefs.getBoolean("bg", false)
     fun go(f: () -> Unit): () -> Unit = { panel.close(); f() }
@@ -964,7 +981,7 @@ class PlayerActivity : Activity() {
 
   private var preset = -1
   private fun equalizerMenu() {
-    ui.visibility = View.GONE
+    hideUi()
     runCatching {
       val q = equalizer ?: Equalizer(0, player.audioSessionId).also { equalizer = it }
       panel.open(tr("اکولایزر", "Equalizer"))

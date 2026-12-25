@@ -15,5 +15,7 @@
         <data android:scheme="content" android:mimeType="video/*"/>
       </intent-filter>
     </activity>
+    <activity android:name=".VlcActivity" android:theme="@style/PlayerTheme"
+      android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"/>
   </application>
 </manifest>

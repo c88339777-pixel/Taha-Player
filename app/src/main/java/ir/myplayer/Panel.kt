@@ -15,7 +15,8 @@ class SidePanel(private val a: Activity, root: FrameLayout) {
     addView(list); isClickable = true; visibility = View.GONE
     background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(skin.tint(0x99), skin.tint(0xF2), skin.tint(0xF2)))
   }
-  val isOpen get() = scroll.visibility == View.VISIBLE
+  val isOpen get() = scroll.isShowing
+  private var shownTitle = ""
 
   init { root.addView(scroll, FrameLayout.LayoutParams(dp(360), -1, Gravity.END)) }
 
@@ -23,10 +24,25 @@ class SidePanel(private val a: Activity, root: FrameLayout) {
     list.removeAllViews()
     val screen = a.resources.displayMetrics.widthPixels
     scroll.layoutParams = (scroll.layoutParams as FrameLayout.LayoutParams).apply { width = minOf(dp(360), screen * 85 / 100) }
-    scroll.visibility = View.VISIBLE; scroll.scrollTo(0, 0)
+    val width = scroll.layoutParams.width.toFloat()
+    if (!isOpen) {
+      // slide in from the edge
+      scroll.animate().cancel(); scroll.tag = null
+      scroll.translationX = width * 0.35f; scroll.alpha = 0f; scroll.visibility = View.VISIBLE
+      scroll.animate().translationX(0f).alpha(1f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+    } else if (title != shownTitle || title.isEmpty()) {
+      list.alpha = 0f; list.animate().alpha(1f).setDuration(180)
+    }
+    shownTitle = title
+    scroll.scrollTo(0, 0)
     if (title.isNotEmpty()) list.addView(text(title, 22f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD })
   }
-  fun close() { scroll.visibility = View.GONE }
+  fun close() {
+    if (!isOpen) return
+    scroll.tag = "hiding"
+    scroll.animate().cancel()
+    scroll.animate().translationX(scroll.width * 0.35f).alpha(0f).setDuration(170).withEndAction { scroll.visibility = View.GONE; scroll.tag = null }
+  }
 
   private fun text(t: String, sp: Float = 16f) = TextView(a).apply {
     text = t; textSize = sp; setTextColor(Color.WHITE); setPadding(0, dp(12), 0, dp(12))

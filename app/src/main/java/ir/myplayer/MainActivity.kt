@@ -225,9 +225,14 @@ class MainActivity : Activity() {
     }
     state?.let { grid.onRestoreInstanceState(it) }
     grid.setOnItemClickListener { _, _, i, _ ->
-      if (inside == null) { folder = names[i]; query = ""; show(); grid.setSelection(0) }
+      if (inside == null) { folder = names[i]; query = ""; show(); grid.setSelection(0); enter() }
       else play(ArrayList(files.map { it.uri }), i)
     }
+  }
+
+  private fun enter() {
+    grid.visibility = View.INVISIBLE; grid.alpha = 0f; grid.translationY = dp(16).toFloat(); grid.visibility = View.VISIBLE
+    grid.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
   }
 
   private fun play(uris: ArrayList<Uri>, i: Int) =
@@ -239,5 +244,5 @@ class MainActivity : Activity() {
     play(arrayListOf(u), 0)
   }
   override fun onDestroy() { super.onDestroy(); pool.shutdownNow() }
-  @Deprecated("back") override fun onBackPressed() { if (folder != null) { folder = null; show() } else super.onBackPressed() }
+  @Deprecated("back") override fun onBackPressed() { if (folder != null) { folder = null; show(); enter() } else super.onBackPressed() }
 }
