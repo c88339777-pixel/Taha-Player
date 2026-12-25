@@ -1,7 +1,8 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <style name="PlayerTheme" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
-    <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-    <item name="android:windowBackground">@android:color/black</item>
-  </style>
+    <style name="Theme.TahaPlayer.Player" parent="Theme.TahaPlayer">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:keepScreenOn">true</item>
+        <item name="android:windowBackground">#000000</item>
+    </style>
 </resources>
