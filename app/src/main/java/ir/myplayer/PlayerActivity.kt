@@ -147,11 +147,30 @@ class PlayerActivity : Activity() {
       deltas.add(pts - lastPts)
       if (deltas.size == 41) {
         val median = deltas.sorted()[20]
-        handler.post { fps = 1000000f / median }
+        handler.post { fps = 1000000f / median; matchRefreshRate() }
       }
     }
     lastPts = pts
     }
+  }
+
+  // run the screen at a whole multiple of the video's frame rate, otherwise frames stay on screen unevenly
+  private fun matchRefreshRate() {
+    if (fps <= 0) return
+    // measured values such as 59.99 or 23.98 are close enough to the standard rates
+    val rate = if (Math.abs(fps - Math.round(fps)) < 0.1f) Math.round(fps).toFloat() else fps
+    @Suppress("DEPRECATION") val screen = windowManager.defaultDisplay
+    val current = screen.mode
+    val best = screen.supportedModes.filter {
+      val times = Math.round(it.refreshRate / rate)
+      it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight &&
+        times >= 1 && Math.abs(it.refreshRate - times * rate) < 0.8f
+    }.maxByOrNull { it.refreshRate }
+    if (best != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
+    // the video surface states its rate too; some phones only listen to this
+    val surface = (view.videoSurfaceView as? SurfaceView)?.holder?.surface
+    if (Build.VERSION.SDK_INT >= 30 && surface != null && surface.isValid)
+      runCatching { surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
   }
 
   private fun onDrops(count: Int) {
@@ -239,6 +258,7 @@ class PlayerActivity : Activity() {
           if (s.width * s.pixelWidthHeightRatio >= s.height) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
           else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
       }
+      override fun onRenderedFirstFrame() { matchRefreshRate() }
       override fun onIsPlayingChanged(on: Boolean) { setIcon(playBtn, if (on) Icon.PAUSE else Icon.PLAY); poke() }
       override fun onTracksChanged(t: Tracks) {
         val video = t.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
@@ -297,6 +317,9 @@ class PlayerActivity : Activity() {
   private val hideOsd = Runnable { osd.visibility = View.GONE }
   private var refresh = {}
   private val tick = object : Runnable { override fun run() { refresh(); handler.postDelayed(this, 500) } }
+
+  @Suppress("DEPRECATION")
+  private fun screenRate() = windowManager.defaultDisplay.refreshRate
 
   private var problem: AlertDialog? = null
 
@@ -477,7 +500,7 @@ class PlayerActivity : Activity() {
       if (live) {
         val f = player.videoFormat
         stats.text = "${f?.width ?: "?"}×${f?.height ?: "?"}  ${if (fps > 0) Math.round(fps) else "?"}fps\n$decoderName\n" +
-          "dropped: ${player.videoDecoderCounters?.droppedBufferCount ?: 0}\nbuffer: ${player.totalBufferedDuration / 1000}s"
+          "dropped: ${player.videoDecoderCounters?.droppedBufferCount ?: 0}\nscreen: ${Math.round(screenRate())}Hz\nbuffer: ${player.totalBufferedDuration / 1000}s"
       }
     }
 
