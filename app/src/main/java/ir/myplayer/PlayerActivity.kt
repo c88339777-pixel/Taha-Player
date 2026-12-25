@@ -308,7 +308,7 @@ class PlayerActivity : Activity() {
     val bottom = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(12), dp(8), dp(12), dp(16))
-      setBackgroundColor(0xA6050806)
+      setBackgroundColor(0xA6050806.toInt())
     }
     val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     val cur = label("0:00", 13f).apply { setTextColor(DOOM_GLOW) }
@@ -316,7 +316,7 @@ class PlayerActivity : Activity() {
     val seek = SeekBar(this).apply {
       max = 1000
       progressTintList = ColorStateList.valueOf(DOOM_GREEN)
-      progressBackgroundTintList = ColorStateList.valueOf(0x44FFFFFF.toInt())
+      progressBackgroundTintList = ColorStateList.valueOf(0x44FFFFFF.toInt().toInt())
       thumbTintList = ColorStateList.valueOf(DOOM_GLOW)
     }
     seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
