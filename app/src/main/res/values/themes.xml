@@ -1,12 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.TahaPlayer" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#00E676</item>
-        <item name="colorOnPrimary">#050806</item>
-        <item name="colorSecondary">#10B981</item>
-        <item name="colorSurface">#08120C</item>
-        <item name="colorOnSurface">#F0FDF4</item>
-        <item name="android:windowBackground">#050806</item>
-        <item name="android:statusBarColor">#00000000</item>
-        <item name="android:navigationBarColor">#00000000</item>
-    </style>
+  <style name="Theme.TahaPlayer" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:colorPrimary">#00E676</item>
+    <item name="android:colorPrimaryDark">#08120C</item>
+    <item name="android:colorAccent">#00E676</item>
+    <item name="android:windowBackground">#050806</item>
+    <item name="android:textColor">#F0FDF4</item>
+    <item name="android:statusBarColor">#050806</item>
+    <item name="android:navigationBarColor">#050806</item>
+  </style>
+
+  <style name="Dark" parent="Theme.TahaPlayer" />
+  <style name="Black" parent="Theme.TahaPlayer">
+    <item name="android:windowBackground">#000000</item>
+  </style>
+  <style name="Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:colorPrimary">#00A854</item>
+    <item name="android:colorAccent">#00A854</item>
+  </style>
+  <style name="Purple" parent="Theme.TahaPlayer" />
+  <style name="Phone" parent="@android:style/Theme.Material.NoActionBar" />
 </resources>
