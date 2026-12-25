@@ -316,7 +316,7 @@ class PlayerActivity : Activity() {
     val seek = SeekBar(this).apply {
       max = 1000
       progressTintList = ColorStateList.valueOf(DOOM_GREEN)
-      progressBackgroundTintList = ColorStateList.valueOf(0x44FFFFFF)
+      progressBackgroundTintList = ColorStateList.valueOf(0x44FFFFFF.toInt())
       thumbTintList = ColorStateList.valueOf(DOOM_GLOW)
     }
     seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
