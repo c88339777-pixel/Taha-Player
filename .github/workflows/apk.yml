@@ -39,5 +39,5 @@ jobs:
             gh release upload "v$VERSION" "XylenPlayer-$VERSION.apk" --clobber
           else
             gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "طرح MX، پخش روان‌تر، امکانات جدید و رنگ‌های مختلف برای پلیر"
+              --notes "آیکون به جای متن، گزارش خطای پخش، موتور پخش مثل نسخه‌ی اصلی، لیست ویدیو سریع‌تر"
           fi

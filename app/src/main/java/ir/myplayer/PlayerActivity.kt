@@ -5,6 +5,8 @@ import android.content.*
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.net.Uri
 import android.os.*
 import android.graphics.Color
@@ -20,7 +22,6 @@ import android.widget.*
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import android.graphics.Typeface
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -146,23 +147,11 @@ class PlayerActivity : Activity() {
       deltas.add(pts - lastPts)
       if (deltas.size == 41) {
         val median = deltas.sorted()[20]
-        handler.post { fps = 1000000f / median; matchRefreshRate() }
+        handler.post { fps = 1000000f / median }
       }
     }
     lastPts = pts
     }
-  }
-
-  // pick a screen refresh rate that is a whole multiple of the video's frame rate (no judder)
-  private fun matchRefreshRate() {
-    if (fps <= 0) return
-    @Suppress("DEPRECATION") val screen = windowManager.defaultDisplay
-    val current = screen.mode
-    val best = screen.supportedModes.filter {
-      it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight &&
-        Math.round(it.refreshRate / fps) >= 1 && Math.abs(it.refreshRate - Math.round(it.refreshRate / fps) * fps) < 0.8f
-    }.maxByOrNull { it.refreshRate } ?: return
-    window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
   }
 
   private fun onDrops(count: Int) {
@@ -217,13 +206,7 @@ class PlayerActivity : Activity() {
     }
     val renderers = factory.setMediaCodecSelector(selector).setEnableDecoderFallback(true)
       .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-      .forceEnableMediaCodecAsynchronousQueueing()
-    // read further ahead and keep a few seconds behind, so seeking back is instant
-    val buffers = DefaultLoadControl.Builder()
-      .setBufferDurationsMs(30000, 60000, 500, 1500)
-      .setBackBuffer(15000, true)
-      .build()
-    player = ExoPlayer.Builder(this, renderers).setLoadControl(buffers).build()
+    player = ExoPlayer.Builder(this, renderers).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
     player.setAudioAttributes(AudioAttributes.DEFAULT, true)
     textured = prefs.getBoolean("enPic", false)
     view = layoutInflater.inflate(R.layout.player_view, null) as PlayerView
@@ -258,6 +241,8 @@ class PlayerActivity : Activity() {
       }
       override fun onIsPlayingChanged(on: Boolean) { setIcon(playBtn, if (on) Icon.PAUSE else Icon.PLAY); poke() }
       override fun onTracksChanged(t: Tracks) {
+        val video = t.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        if (video.isNotEmpty() && video.none { it.isSelected }) showProblem(tr("هیچ دیکودری تصویر این فیلم را پخش نمی‌کند", "No decoder can play this picture"))
         if (!pickExternal) return
         val g = t.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id?.endsWith("ext") == true } ?: return
         pickExternal = false
@@ -293,7 +278,7 @@ class PlayerActivity : Activity() {
     if (textured) player.setVideoEffects(listOf(Fx))
     player.addListener(object : Player.Listener {
       override fun onPlayerError(error: PlaybackException) {
-        if (!textured) return
+        if (!textured) return showProblem("${error.errorCodeName}\n${error.cause?.message ?: error.message}")
         // this phone or video cannot run the effect: go back to plain playback
         prefs.edit().putBoolean("enPic", false).apply()
         toast(tr("بهبود تصویر روی این فیلم کار نمی‌کند", "Picture enhancement failed on this video"))
@@ -312,6 +297,30 @@ class PlayerActivity : Activity() {
   private val hideOsd = Runnable { osd.visibility = View.GONE }
   private var refresh = {}
   private val tick = object : Runnable { override fun run() { refresh(); handler.postDelayed(this, 500) } }
+
+  private var problem: AlertDialog? = null
+
+  // does the phone have a hardware decoder for 10-bit HEVC?
+  private fun hevc10(): String {
+    val found = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
+      !codec.isEncoder && codec.isHardwareAccelerated && codec.supportedTypes.any { it.equals("video/hevc", true) } &&
+        codec.getCapabilitiesForType("video/hevc").profileLevels.any { it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 }
+    }
+    return "HEVC 10-bit HW: " + if (found) tr("دارد", "yes") else tr("ندارد", "no")
+  }
+
+  private fun showProblem(reason: String) {
+    if (isFinishing || problem?.isShowing == true) return
+    val f = player.videoFormat
+    val report = "$reason\n\n${hevc10()}\n${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n" +
+      "${f?.sampleMimeType ?: ""} ${f?.codecs ?: ""} ${f?.width ?: ""}×${f?.height ?: ""}\n$decoderName"
+    problem = AlertDialog.Builder(this).setTitle(tr("این ویدیو پخش نشد", "Could not play this video")).setMessage(report)
+      .setPositiveButton(tr("کپی گزارش", "Copy report")) { _, _ ->
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Xylen", report))
+      }
+      .setNeutralButton(tr("تغییر دیکودر", "Change decoder")) { _, _ -> decoderMenu() }
+      .setNegativeButton(android.R.string.cancel, null).show()
+  }
 
   private fun title(key: String): String {
     val u = Uri.parse(key)
@@ -365,22 +374,27 @@ class PlayerActivity : Activity() {
       setOnClickListener { f(); poke() }
     }
 
+    // an icon button, its name shows on long press
+    fun tool(d: String, what: String, f: () -> Unit) = round(d, 44, what, f).apply {
+      foreground = InsetDrawable(Icon(d), dp(10)); tooltipText = what
+    }
+
     ui = FrameLayout(this)
 
     val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; layoutDirection = direction; setPadding(dp(16), dp(10), dp(16), dp(10)); setBackgroundColor(skin.bar) }
     name = label("", 15f).apply { setTypeface(face, Typeface.BOLD); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.START; setPadding(dp(8), 0, dp(8), 0) }
-    top.addView(word(if (isFa) "→" else "←") { finish() }.apply { textSize = 20f; contentDescription = tr("بازگشت", "Back") })
+    top.addView(tool(if (isFa) Icon.BACK_RTL else Icon.BACK, tr("بازگشت", "Back")) { finish() })
     top.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
     decoderKey = word(decoderLabel()) { decoderMenu() }
     top.addView(decoderKey)
-    top.addView(word(tr("صدا", "Audio")) { audioPanel() })
-    top.addView(word("CC") { subtitlePanel() })
-    top.addView(word("⋮") { moreMenu() }.apply { textSize = 20f })
+    top.addView(tool(Icon.AUDIO, tr("صدا", "Audio")) { audioPanel() })
+    top.addView(tool(Icon.SUB, tr("زیرنویس", "Subtitle")) { subtitlePanel() })
+    top.addView(tool(Icon.MORE, tr("امکانات", "More")) { moreMenu() })
 
     val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; background = pill(0xAA000000.toInt(), 24); setPadding(dp(6), dp(6), dp(6), dp(6)) }
     speedKey = word("1×") { speedPanel() }
-    val shot = word(tr("عکس", "Shot")) { screenshot() }
-    val turn = word(tr("چرخش", "Rotate")) { requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+    val shot = tool(Icon.CAMERA, tr("عکس", "Screenshot")) { screenshot() }
+    val turn = tool(Icon.ROTATE, tr("چرخش", "Rotate")) { requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
     listOf(speedKey, shot, turn).forEachIndexed { i, v -> column.addView(v, LinearLayout.LayoutParams(-1, dp(44)).apply { if (i > 0) topMargin = dp(6) }) }
 
     val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; setPadding(dp(16), dp(6), dp(16), dp(10)); setBackgroundColor(skin.bar) }
@@ -417,13 +431,13 @@ class PlayerActivity : Activity() {
     setIcon(prev, Icon.PREV); setIcon(playBtn, Icon.PLAY); setIcon(next, Icon.NEXT)
     val unlock = round(Icon.UNLOCK, 48, tr("باز کردن قفل", "Unlock")) {}
     unlock.background = pill(0xAA000000.toInt(), 24); setIcon(unlock, Icon.UNLOCK); unlock.visibility = View.GONE
-    val lock = word(tr("قفل", "Lock")) {}
+    val lock = tool(Icon.LOCK, tr("قفل صفحه", "Lock")) {}
     lock.setOnClickListener {
       locked = true; top.visibility = View.GONE; column.visibility = View.GONE; bottom.visibility = View.GONE
       restartChip.visibility = View.GONE; unlock.visibility = View.VISIBLE; poke()
     }
     unlock.setOnClickListener { locked = false; top.visibility = View.VISIBLE; column.visibility = View.VISIBLE; bottom.visibility = View.VISIBLE; unlock.visibility = View.GONE; poke() }
-    val fit = word(tr("اندازه", "Size")) { mode = (mode + 1) % 4; zoom = 1f; applyMode(); saveView(); toast(modes()[mode]) }
+    val fit = tool(Icon.FIT, tr("اندازه‌ی تصویر", "Picture size")) { mode = (mode + 1) % 4; zoom = 1f; applyMode(); saveView(); toast(modes()[mode]) }
     fit.setOnLongClickListener {
       val ratios = arrayOf(tr("پیش‌فرض", "Default"), "1:1", "4:3", "16:9", "16:10", "2.21:1", "2.35:1", "2.39:1", "5:4")
       val items = modes() + ratios.map { tr("نسبت", "Ratio") + ": " + it }
@@ -439,7 +453,7 @@ class PlayerActivity : Activity() {
     tools.addView(prev); tools.addView(playBtn); tools.addView(next)
     tools.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
     tools.addView(fit)
-    tools.addView(word("PiP") { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) })
+    tools.addView(tool(Icon.PIP, tr("تصویر در تصویر", "Picture in picture")) { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) })
     bottom.addView(line); bottom.addView(tools)
 
     refresh = {
@@ -451,7 +465,8 @@ class PlayerActivity : Activity() {
         seek.secondaryProgress = (player.bufferedPosition * 1000 / player.duration).toInt()
       }
       val speed = player.playbackParameters.speed
-      speedKey.text = (if (speed == speed.toInt().toFloat()) "${speed.toInt()}" else "$speed") + "×"
+      val speedText = (if (speed == speed.toInt().toFloat()) "${speed.toInt()}" else "$speed") + "×"
+      if (speedKey.text.toString() != speedText) speedKey.text = speedText
       // keep the resume point even if the app is killed
       if (++ticks % 10 == 0 && player.isPlaying) save()
       val live = prefs.getBoolean("stats", false) && !isInPictureInPictureMode
@@ -485,7 +500,7 @@ class PlayerActivity : Activity() {
       it.setOnClickListener { player.seekTo(introEnd) }
       root.addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.RIGHT).apply { bottomMargin = dp(140); rightMargin = dp(24) })
     }
-    restartChip = label(tr("↺ پخش از اول", "↺ Start over"), 14f).apply {
+    restartChip = label(tr("پخش از اول", "Start over"), 14f).apply {
       background = pill(skin.bar, 22); setPadding(dp(18), dp(10), dp(18), dp(10)); visibility = View.GONE
       setOnClickListener { player.seekTo(0); visibility = View.GONE }
     }
@@ -809,10 +824,10 @@ class PlayerActivity : Activity() {
     val bg = prefs.getBoolean("bg", false)
     fun go(f: () -> Unit): () -> Unit = { panel.close(); f() }
     panel.grid(listOf(
-      Tile(Icon.TUNE, tr("بهبود", "Enhance")) { enhancer.show() },
+      Tile(Icon.STAR, tr("بهبود", "Enhance")) { enhancer.show() },
       Tile(Icon.TUNE, tr("اکولایزر", "Equalizer"), equalizer?.enabled == true) { equalizerMenu() },
       Tile(Icon.SPEAKER, tr("تقویت صدا", "Boost")) { boostMenu() },
-      Tile(Icon.REPEAT, if (pointA < 0) "A-B" else if (pointB < 0) "A-B: B?" else "A-B ✓", pointA >= 0, go { abStep() }),
+      Tile(Icon.AB, if (pointA < 0) "A-B" else if (pointB < 0) "A-B: B?" else "A-B ✓", pointA >= 0, go { abStep() }),
       Tile(Icon.REPEAT, tr("تکرار", "Repeat"), player.repeatMode != Player.REPEAT_MODE_OFF) { repeatMenu() },
       Tile(Icon.SHUFFLE, tr("تصادفی", "Shuffle"), player.shuffleModeEnabled) { player.shuffleModeEnabled = !player.shuffleModeEnabled; moreMenu() },
       Tile(Icon.TIMER, tr("تایمر خواب", "Sleep")) { sleepMenu() },
@@ -820,14 +835,14 @@ class PlayerActivity : Activity() {
       Tile(Icon.SUB, tr("زیرنویس", "Subtitle")) { subtitlePanel() },
       Tile(Icon.CAMERA, tr("عکس", "Screenshot"), false, go { screenshot() }),
       Tile(Icon.INFO, tr("مشخصات", "Info")) { info() },
-      Tile(Icon.GRID, tr("دیکودر", "Decoder")) { decoderMenu() },
-      Tile(Icon.NEXT, tr("تیتراژ", "Intro"), false, go { introMenu() }),
-      Tile(Icon.GRID, tr("لیست پخش", "Playlist")) { playlistPanel() },
-      Tile(Icon.SEARCH, tr("پرش به زمان", "Go to time"), false, go { goToTime() }),
-      Tile(Icon.PIP, tr("فریم‌به‌فریم", "Frame step")) { framePanel() },
-      Tile(Icon.ROTATE, tr("پرش دوضربه", "Seek step")) { stepPanel() },
+      Tile(Icon.CHIP, tr("دیکودر", "Decoder")) { decoderMenu() },
+      Tile(Icon.SKIP, tr("تیتراژ", "Intro"), false, go { introMenu() }),
+      Tile(Icon.LIST, tr("لیست پخش", "Playlist")) { playlistPanel() },
+      Tile(Icon.CLOCK, tr("پرش به زمان", "Go to time"), false, go { goToTime() }),
+      Tile(Icon.FRAME, tr("فریم‌به‌فریم", "Frame step")) { framePanel() },
+      Tile(Icon.DOUBLE, tr("پرش دوضربه", "Seek step")) { stepPanel() },
       Tile(Icon.PALETTE, tr("رنگ پلیر", "Color"), false, go { pickSkin { restart() } }),
-      Tile(Icon.INFO, tr("آمار زنده", "Live stats"), prefs.getBoolean("stats", false)) { prefs.edit().putBoolean("stats", !prefs.getBoolean("stats", false)).apply(); moreMenu() }
+      Tile(Icon.STATS, tr("آمار زنده", "Live stats"), prefs.getBoolean("stats", false)) { prefs.edit().putBoolean("stats", !prefs.getBoolean("stats", false)).apply(); moreMenu() }
     ))
   }
 
@@ -859,8 +874,8 @@ class PlayerActivity : Activity() {
       val frame = 1000.0 / (if (fps > 0) fps else 30f)
       player.seekTo((player.currentPosition + sign * Math.ceil(frame).toLong()).coerceAtLeast(0))
     }
-    panel.item(tr("فریم بعد  ◂", "Next frame  ▸")) { step(1) }
-    panel.item(tr("فریم قبل  ▸", "Previous frame  ◂")) { step(-1) }
+    panel.item(tr("فریم بعد", "Next frame")) { step(1) }
+    panel.item(tr("فریم قبل", "Previous frame")) { step(-1) }
     panel.item(tr("عکس از این فریم", "Screenshot this frame")) { screenshot() }
   }
 
@@ -901,7 +916,7 @@ class PlayerActivity : Activity() {
       if (i in 1..minutes.size) handler.postDelayed(sleep, minutes[i - 1] * 60000L)
       sleepMenu()
     }
-    panel.item(tr("⌨ زمان دلخواه (دقیقه)", "⌨ Custom minutes")) {
+    panel.item(tr("زمان دلخواه (دقیقه)", "Custom minutes")) {
       panel.ask(tr("دقیقه", "Minutes"), "20") {
         sleepChoice = -1
         handler.removeCallbacks(sleep); player.pauseAtEndOfMediaItems = false
@@ -977,7 +992,7 @@ class PlayerActivity : Activity() {
 
   private fun info() {
     val f = player.videoFormat
-    val text = "${name.text}\n\n${f?.width ?: "?"} × ${f?.height ?: "?"}\n${f?.sampleMimeType ?: ""}\n${time(player.duration)}\n${f?.frameRate ?: "?"} fps\n$decoderName\n" + tr("فریم‌های جاافتاده: ", "Dropped frames: ") + (player.videoDecoderCounters?.droppedBufferCount ?: 0)
+    val text = "${name.text}\n\n${f?.width ?: "?"} × ${f?.height ?: "?"}\n${f?.sampleMimeType ?: ""}\n${time(player.duration)}\n${f?.frameRate ?: "?"} fps\n$decoderName\n${hevc10()}\n" + tr("فریم‌های جاافتاده: ", "Dropped frames: ") + (player.videoDecoderCounters?.droppedBufferCount ?: 0)
     panel.open(tr("مشخصات ویدیو", "Video info")); panel.note(text)
   }
 

@@ -120,18 +120,25 @@ class MainActivity : Activity() {
     // the color may have been changed from inside the player
     loadSkin()
     if (shown != skin) { recreate(); return }
-    scan(); show()
+    show(); refreshList()
   }
-  override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { scan(); show() }
+  override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { refreshList() }
 
-  private fun scan() {
+  private fun refreshList() {
+    pool.execute {
+      val found = runCatching { scan() }.getOrDefault(emptyList())
+      runOnUiThread { if (!isDestroyed) { all = found; show() } }
+    }
+  }
+
+  private fun scan(): List<Video> {
     val out = mutableListOf<Video>()
     val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
     contentResolver.query(base, arrayOf("_id", "_display_name", "bucket_display_name", "duration", "_size", "date_added"), null, null, "date_added DESC")?.use {
       while (it.moveToNext()) out += Video(ContentUris.withAppendedId(base, it.getLong(0)), it.getString(1) ?: tr("ویدیو", "Video"),
         it.getString(2) ?: tr("حافظه", "Storage"), it.getLong(3), it.getLong(4), it.getLong(5))
     }
-    all = out
+    return out
   }
 
   private fun thumb(img: ImageView, v: Video) {
