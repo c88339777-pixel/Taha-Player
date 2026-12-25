@@ -192,6 +192,55 @@ class MainActivity : Activity() {
           pic.addView(img, FrameLayout.LayoutParams(-1, -1))
           val fresh = vids.count { it.added > recent && !prefs.contains(it.uri.toString()) }
           if (fresh > 0) pic.addView(text("$fresh", 11f).apply {
+            gravity = Gravity.CENTER; setTextColor(0xFF050806.toInt()); background = round(0xFF00E676.toInt(), 12, 0xFF69F0AE.toInt()); setPadding(dp(5), 0, dp(5), 0); minWidth = dp(22)
+          }, FrameLayout.LayoutParams(-2, dp(22), Gravity.TOP or Gravity.END))
+          pic.layoutParams = LinearLayout.LayoutParams(if (isGrid) -1 else dp(112), dp(if (isGrid) 100 else 66))
+        } else {
+          val v = files[i]
+          name = v.name
+          val s = v.dur / 1000
+          info = "%d:%02d  •  %d MB".format(s / 60, s % 60, v.size / 1048576)
+          highlight = v.uri.toString() == last
+          val pos = prefs.getLong(v.uri.toString(), 0)
+          if (pos > 0 && v.dur > 0) progress = (pos * 100 / v.dur).toInt()
+          thumb(img, v)
+          pic.addView(img, FrameLayout.LayoutParams(-1, -1))
+          pic.layoutParams = LinearLayout.LayoutParams(if (isGrid) -1 else dp(112), dp(if (isGrid) 100 else 66))
+        }
+        val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), 0, 0) }
+        col.addView(text(name, 16f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; if (highlight) setTextColor(0xFF69F0AE.toInt()) })
+        col.addView(text(info, 13f).apply { alpha = .65f })
+        progress?.let { p ->
+          col.addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            this.progress = p
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFF00E676.toInt())
+          }, -1, dp(6))
+        }
+        row.addView(pic)
+        row.addView(col, LinearLayout.LayoutParams(-1, -2))
+        return row
+      }
+    }
+    state?.let { grid.onRestoreInstanceState(it) }
+    grid.setOnItemClickListener { _, _, i, _ ->
+      if (inside == null) { folder = names[i]; query = ""; show(); grid.setSelection(0) }
+      else play(ArrayList(files.map { it.uri }), i)
+    }
+  }
+
+  private fun play(uris: ArrayList<Uri>, i: Int) =
+    startActivity(Intent(this, PlayerActivity::class.java).putParcelableArrayListExtra("uris", uris).putExtra("i", i))
+
+  override fun onActivityResult(c: Int, r: Int, d: Intent?) {
+    val u = d?.data ?: return
+    runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    play(arrayListOf(u), 0)
+  }
+  override fun onDestroy() { super.onDestroy(); pool.shutdownNow() }
+  @Deprecated("back") override fun onBackPressed() { if (folder != null) { folder = null; show() } else super.onBackPressed() }
+}rams(-1, -1))
+          val fresh = vids.count { it.added > recent && !prefs.contains(it.uri.toString()) }
+          if (fresh > 0) pic.addView(text("$fresh", 11f).apply {
             gravity = Gravity.CENTER; setTextColor(0xFF050806.toInt()); background = round(0xFF00E676.toInt(), 12, 0xFF69F0AE); setPadding(dp(5), 0, dp(5), 0); minWidth = dp(22)
           }, FrameLayout.LayoutParams(-2, dp(22), Gravity.TOP or Gravity.END))
           pic.layoutParams = LinearLayout.LayoutParams(if (isGrid) -1 else dp(112), dp(if (isGrid) 100 else 66))
