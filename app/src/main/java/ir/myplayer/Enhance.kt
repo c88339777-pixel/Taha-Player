@@ -147,10 +147,10 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
   private val grab: (Int, Int, (Bitmap?) -> Unit) -> Unit, private val switchSurface: () -> Unit) {
   private val prefs = context.getSharedPreferences("p", 0)
   private var picture = prefs.getBoolean("enPic", false)
-  private var bright = prefs.getInt("enBr", 110)
-  private var contrast = prefs.getInt("enCt", 110)
-  private var color = prefs.getInt("enSa", 110)
-  private var sharp = prefs.getInt("enSh", 30)
+  private var bright = prefs.getInt("enBr", 105)
+  private var contrast = prefs.getInt("enCt", 108)
+  private var color = prefs.getInt("enSa", 108)
+  private var sharp = prefs.getInt("enSh", 15)
   private val handler = Handler(Looper.getMainLooper())
 
   init {
@@ -167,7 +167,7 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
 
   fun applyPicture() {
     Fx.on = picture
-    Fx.bright = bright / 100f; Fx.contrast = contrast / 100f; Fx.sat = color / 100f; Fx.sharp = sharp / 200f
+    Fx.bright = bright / 100f; Fx.contrast = contrast / 100f; Fx.sat = color / 100f; Fx.sharp = sharp / 300f
   }
 
   private fun autoPicture() {
@@ -190,7 +190,7 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
     bright = (100 + (0.42 - mean) * 120).toInt().coerceIn(90, 150)
     contrast = (100 + (0.22 - spread) * 180).toInt().coerceIn(100, 140)
     color = (100 + (0.22 - sat) * 100).toInt().coerceIn(100, 140)
-    sharp = 30; picture = true
+    sharp = 20; picture = true
     applyPicture(); save(); show(); switchSurface()
   }
 

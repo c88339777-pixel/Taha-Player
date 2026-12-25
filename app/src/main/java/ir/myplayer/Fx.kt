@@ -23,7 +23,7 @@ uniform float sharp, sat, scale, shift;
 varying vec2 uv;
 void main() {
   vec3 c = texture2D(tex, uv).rgb;
-  if (sharp > 0.0) {
+  if (sharp > 0.001) {
     vec3 n = texture2D(tex, uv + vec2(px.x, 0.0)).rgb + texture2D(tex, uv - vec2(px.x, 0.0)).rgb
            + texture2D(tex, uv + vec2(0.0, px.y)).rgb + texture2D(tex, uv - vec2(0.0, px.y)).rgb;
     c = clamp(c + sharp * (4.0 * c - n), 0.0, 1.0);

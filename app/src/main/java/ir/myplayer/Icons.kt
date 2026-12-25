@@ -6,7 +6,7 @@ import android.graphics.drawable.Drawable
 // 24x24 grid: M move, L line, Z close, O circle(x y r)
 class Icon(private val d: String, private val fill: Boolean = false) : Drawable() {
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = Color.WHITE; strokeWidth = 2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    color = 0xFFF0FDF4.toInt(); strokeWidth = 2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     style = if (fill) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
   }
   private val path = Path().apply {
