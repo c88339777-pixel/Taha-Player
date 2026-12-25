@@ -7,15 +7,13 @@ import android.graphics.drawable.GradientDrawable
 import android.view.*
 import android.widget.*
 
-const val ACCENT = 0xFF3B9EFF.toInt()
-
 // MX style panel on the right side of the video
 class SidePanel(private val a: Activity, root: FrameLayout) {
   private fun dp(n: Int) = (n * a.resources.displayMetrics.density).toInt()
   private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(24), dp(20)) }
   private val scroll = ScrollView(a).apply {
     addView(list); isClickable = true; visibility = View.GONE
-    background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x99000000.toInt(), 0xF2000000.toInt(), 0xF2000000.toInt()))
+    background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(skin.tint(0x99), skin.tint(0xF2), skin.tint(0xF2)))
   }
   val isOpen get() = scroll.visibility == View.VISIBLE
 

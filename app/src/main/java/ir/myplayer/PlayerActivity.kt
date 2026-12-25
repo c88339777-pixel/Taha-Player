@@ -201,6 +201,7 @@ class PlayerActivity : Activity() {
     @Suppress("DEPRECATION")
     uris = intent.getParcelableArrayListExtra<Uri>("uris") ?: listOfNotNull(intent.data)
     if (uris.isEmpty()) { finish(); return }
+    loadSkin()
     decoder = prefs.getInt("decoder", 0)
     val selector = MediaCodecSelector { type, secure, tunneling ->
       val all = MediaCodecSelector.DEFAULT.getDecoderInfos(type, secure, tunneling)
@@ -366,7 +367,7 @@ class PlayerActivity : Activity() {
 
     ui = FrameLayout(this)
 
-    val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; layoutDirection = direction; setPadding(dp(16), dp(10), dp(16), dp(10)); setBackgroundColor(0xB0000000.toInt()) }
+    val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; layoutDirection = direction; setPadding(dp(16), dp(10), dp(16), dp(10)); setBackgroundColor(skin.bar) }
     name = label("", 15f).apply { setTypeface(face, Typeface.BOLD); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.START; setPadding(dp(8), 0, dp(8), 0) }
     top.addView(word(if (isFa) "→" else "←") { finish() }.apply { textSize = 20f; contentDescription = tr("بازگشت", "Back") })
     top.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
@@ -382,9 +383,9 @@ class PlayerActivity : Activity() {
     val turn = word(tr("چرخش", "Rotate")) { requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
     listOf(speedKey, shot, turn).forEachIndexed { i, v -> column.addView(v, LinearLayout.LayoutParams(-1, dp(44)).apply { if (i > 0) topMargin = dp(6) }) }
 
-    val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; setPadding(dp(16), dp(6), dp(16), dp(10)); setBackgroundColor(0xB0000000.toInt()) }
+    val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; setPadding(dp(16), dp(6), dp(16), dp(10)); setBackgroundColor(skin.bar) }
     val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-    val cur = label("0:00", 12f); val dur = label("0:00", 12f)
+    val cur = label("0:00", 12f).apply { setTextColor(ACCENT) }; val dur = label("0:00", 12f)
     val seek = SeekBar(this).apply {
       max = 1000; progressDrawable = seekTrack(this@PlayerActivity)
       thumb = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ACCENT); setSize(dp(12), dp(12)) }
@@ -480,12 +481,12 @@ class PlayerActivity : Activity() {
     preview = box
     root.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(140) })
     skipButton = label(tr("رد کردن تیتراژ", "Skip intro"), 15f).also {
-      it.background = pill(0xB0000000.toInt(), 22); it.setPadding(dp(20), dp(10), dp(20), dp(10)); it.visibility = View.GONE
+      it.background = pill(skin.bar, 22); it.setPadding(dp(20), dp(10), dp(20), dp(10)); it.visibility = View.GONE
       it.setOnClickListener { player.seekTo(introEnd) }
       root.addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.RIGHT).apply { bottomMargin = dp(140); rightMargin = dp(24) })
     }
     restartChip = label(tr("↺ پخش از اول", "↺ Start over"), 14f).apply {
-      background = pill(0xB0000000.toInt(), 22); setPadding(dp(18), dp(10), dp(18), dp(10)); visibility = View.GONE
+      background = pill(skin.bar, 22); setPadding(dp(18), dp(10), dp(18), dp(10)); visibility = View.GONE
       setOnClickListener { player.seekTo(0); visibility = View.GONE }
     }
     root.addView(restartChip, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.LEFT).apply { bottomMargin = dp(140); leftMargin = dp(24) })
@@ -825,6 +826,7 @@ class PlayerActivity : Activity() {
       Tile(Icon.SEARCH, tr("پرش به زمان", "Go to time"), false, go { goToTime() }),
       Tile(Icon.PIP, tr("فریم‌به‌فریم", "Frame step")) { framePanel() },
       Tile(Icon.ROTATE, tr("پرش دوضربه", "Seek step")) { stepPanel() },
+      Tile(Icon.PALETTE, tr("رنگ پلیر", "Color"), false, go { pickSkin { restart() } }),
       Tile(Icon.INFO, tr("آمار زنده", "Live stats"), prefs.getBoolean("stats", false)) { prefs.edit().putBoolean("stats", !prefs.getBoolean("stats", false)).apply(); moreMenu() }
     ))
   }
@@ -947,7 +949,10 @@ class PlayerActivity : Activity() {
   }
 
   private fun switchSurface() {
-    if (textured == prefs.getBoolean("enPic", false)) return
+    if (textured != prefs.getBoolean("enPic", false)) restart()
+  }
+
+  private fun restart() {
     save()
     intent.putExtra("i", player.currentMediaItemIndex)
     recreate()

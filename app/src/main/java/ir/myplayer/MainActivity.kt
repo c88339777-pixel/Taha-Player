@@ -39,6 +39,7 @@ class MainActivity : Activity() {
   private var all = listOf<Video>()
   private var folder: String? = null
   private var query = ""
+  private lateinit var shown: Skin
   private lateinit var grid: GridView
   private lateinit var title: TextView
   private lateinit var hero: TextView
@@ -51,6 +52,8 @@ class MainActivity : Activity() {
   private fun text(s: String, sp: Float) = TextView(this).apply { text = s; textSize = sp }
 
   override fun onCreate(b: Bundle?) {
+    loadSkin()
+    shown = skin
     val theme = prefs.getInt("theme", 0)
     setTheme(themes[theme])
     super.onCreate(b)
@@ -92,6 +95,7 @@ class MainActivity : Activity() {
     chip(tr("انتخاب فایل", "Open file")) { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) }
     chip(tr("مرتب‌سازی", "Sort")) { prefs.edit().putBoolean("byName", !prefs.getBoolean("byName", false)).apply(); show() }
 
+    chip(tr("رنگ پلیر", "Player color")) { pickSkin { recreate() } }
     chip(if (isFa) "English" else "فارسی") { prefs.edit().putString("lang", if (isFa) "en" else "fa").apply(); recreate() }
 
     grid = GridView(this).apply { verticalSpacing = dp(10); horizontalSpacing = dp(10); setPadding(dp(16), 0, dp(16), dp(16)); clipToPadding = false }
@@ -100,7 +104,7 @@ class MainActivity : Activity() {
     root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
     hero = text("", 17f).apply {
       setPadding(dp(20), dp(22), dp(20), dp(22)); setTextColor(Color.WHITE); maxLines = 3
-      background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF6C4DF6.toInt(), 0xFF1FB6E8.toInt())).apply { cornerRadius = dp(22).toFloat() }
+      background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ACCENT, shade(ACCENT))).apply { cornerRadius = dp(22).toFloat() }
       setOnClickListener { prefs.getString("last", null)?.let { play(arrayListOf(Uri.parse(it)), 0) } }
     }
     root.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(10)) })
@@ -110,7 +114,14 @@ class MainActivity : Activity() {
   }
 
   override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putString("folder", folder) }
-  override fun onResume() { super.onResume(); scan(); show() }
+  private fun shade(c: Int) = Color.rgb(Color.red(c) * 2 / 5, Color.green(c) * 2 / 5, Color.blue(c) * 2 / 5)
+  override fun onResume() {
+    super.onResume()
+    // the color may have been changed from inside the player
+    loadSkin()
+    if (shown != skin) { recreate(); return }
+    scan(); show()
+  }
   override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { scan(); show() }
 
   private fun scan() {
@@ -195,7 +206,7 @@ class MainActivity : Activity() {
           pic.layoutParams = LinearLayout.LayoutParams(if (isGrid) -1 else dp(112), dp(if (isGrid) 100 else 66))
         }
         val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), 0, 0) }
-        col.addView(text(name, 16f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; if (highlight) setTextColor(0xFF6FD3FF.toInt()) })
+        col.addView(text(name, 16f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; if (highlight) setTextColor(ACCENT) })
         col.addView(text(info, 13f).apply { alpha = .6f })
         progress?.let { p ->
           col.addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { this.progress = p }, -1, dp(6))

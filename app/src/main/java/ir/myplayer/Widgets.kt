@@ -33,7 +33,7 @@ class LevelBar(context: Context) : View(context) {
 
   override fun onDraw(c: Canvas) {
     val w = width.toFloat(); val h = height.toFloat()
-    paint.color = 0xB0000000.toInt()
+    paint.color = skin.bar
     c.drawRoundRect(0f, 0f, w, h, 24 * d, 24 * d, paint)
     paint.color = Color.WHITE; paint.textSize = 12 * d; paint.textAlign = Paint.Align.CENTER
     label.split("\n").forEachIndexed { i, t -> c.drawText(t, w / 2, (22 + i * 16) * d, paint) }
