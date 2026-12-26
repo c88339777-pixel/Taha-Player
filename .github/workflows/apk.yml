@@ -28,6 +28,13 @@ jobs:
           VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           cp app/build/outputs/apk/release/app-release.apk "XylenPlayer-$VERSION.apk"
+      - name: check contents
+        run: |
+          ls -l *.apk
+          unzip -l *.apk | grep '\.so$'
+          mkdir -p /tmp/a && unzip -o -q *.apk 'lib/arm64-v8a/libc++_shared.so' -d /tmp/a
+          unzip -o -q "$(find ~/.gradle -name 'libmpv-0.5.1.aar' | head -1)" 'jni/arm64-v8a/libc++_shared.so' -d /tmp/a
+          ls -l /tmp/a/lib/arm64-v8a/libc++_shared.so /tmp/a/jni/arm64-v8a/libc++_shared.so
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: '*.apk' }
       - name: publish release
@@ -39,5 +46,5 @@ jobs:
             gh release upload "v$VERSION" "XylenPlayer-$VERSION.apk" --clobber
           else
             gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "هماهنگی خودکار زیرنویس با هوش مصنوعی (آفلاین)"
+              --notes "موتور MPV، امکانات کامل برای VLC و MPV، تنظیم صدا با هوش مصنوعی (Exo)، نسخه‌ی یونیورسال"
           fi

@@ -210,7 +210,7 @@ class PlayerActivity : Activity() {
     @Suppress("DEPRECATION")
     uris = intent.getParcelableArrayListExtra<Uri>("uris") ?: listOfNotNull(intent.data)
     if (uris.isEmpty()) { finish(); return }
-    if (prefs.getInt("engine", 0) == 1) { startVlc(intent.getIntExtra("i", 0)); return }
+    if (prefs.getInt("engine", 0) != 0) { startAlt(intent.getIntExtra("i", 0)); return }
     loadSkin()
     decoder = prefs.getInt("decoder", 0)
     val selector = MediaCodecSelector { type, secure, tunneling ->
@@ -755,8 +755,8 @@ class PlayerActivity : Activity() {
     view.post { if (currentKey == key) loadSubtitle() }
   }
 
-  private fun startVlc(i: Int) {
-    startActivity(Intent(intent).setClass(this, VlcActivity::class.java).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+  private fun startAlt(i: Int) {
+    startActivity(Intent(intent).setClass(this, AltActivity::class.java).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       .putParcelableArrayListExtra("uris", ArrayList(uris)).putExtra("i", i))
     finish()
   }
@@ -775,11 +775,9 @@ class PlayerActivity : Activity() {
         player.stop(); player.prepare(); player.play()
       }
     }
-    panel.radio(tr("موتور VLC", "VLC engine"), false) {
-      save()
-      prefs.edit().putInt("engine", 1).apply()
-      startVlc(player.currentMediaItemIndex)
-    }
+    fun use(n: Int) { save(); prefs.edit().putInt("engine", n).apply(); startAlt(player.currentMediaItemIndex) }
+    panel.radio(tr("موتور VLC", "VLC engine"), false) { use(1) }
+    panel.radio(tr("موتور MPV", "MPV engine"), false) { use(2) }
   }
 
   private fun introMenu() {
@@ -1070,5 +1068,5 @@ class PlayerActivity : Activity() {
     } else view.postDelayed({ applyMode() }, 300)
   }
   override fun onStop() { super.onStop(); if (!::player.isInitialized) return; save(); if (isFinishing || !prefs.getBoolean("bg", false)) player.pause() }
-  override fun onDestroy() { super.onDestroy(); handler.removeCallbacksAndMessages(null); if (!::player.isInitialized) { frames.shutdown(); return }; frames.execute { retriever?.release() }; frames.shutdown(); equalizer?.release(); booster?.release(); player.release() }
+  override fun onDestroy() { super.onDestroy(); handler.removeCallbacksAndMessages(null); if (!::player.isInitialized) { frames.shutdown(); return }; frames.execute { retriever?.release() }; frames.shutdown(); equalizer?.release(); booster?.release(); player.release(); voice.live?.close() }
 }

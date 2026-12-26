@@ -2,7 +2,7 @@ plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
 android {
   namespace 'ir.myplayer'
   compileSdk 34
-  defaultConfig { applicationId 'ir.myplayer'; minSdk 29; targetSdk 34; ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }; versionCode 9; versionName '3.2' }
+  defaultConfig { applicationId 'ir.myplayer'; minSdk 29; targetSdk 34; versionCode 10; versionName '4.0' }
   signingConfigs {
     release {
       def key = System.getenv('KEYSTORE_FILE')
@@ -14,11 +14,23 @@ android {
     release { signingConfig System.getenv('KEYSTORE_FILE') ? signingConfigs.release : signingConfigs.debug }
   }
   lint { checkReleaseBuilds false }
-  packagingOptions { jniLibs { pickFirsts += ['**/libc++_shared.so'] } }
+  // every processor type is included; native libraries are compressed to keep the download small
+  packagingOptions { jniLibs { pickFirsts += ['**/libc++_shared.so']; useLegacyPackaging = true } }
+  sourceSets { main { jniLibs.srcDirs += "$buildDir/mpvLibcxx" } }
   compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
   kotlinOptions { jvmTarget = '17' }
 }
+// VLC and MPV both bring libc++; take MPV's, which is the newer one and still serves VLC
+configurations { mpvAar { transitive = false } }
+def mpvLibcxx = tasks.register('mpvLibcxx', Copy) {
+  from({ zipTree(configurations.mpvAar.singleFile) }) { include 'jni/*/libc++_shared.so'; eachFile { it.path = it.path.substring('jni/'.length()) } }
+  includeEmptyDirs = false
+  into "$buildDir/mpvLibcxx"
+}
+tasks.named('preBuild') { dependsOn mpvLibcxx }
 dependencies {
+  implementation 'dev.jdtech.mpv:libmpv:0.5.1'
+  mpvAar 'dev.jdtech.mpv:libmpv:0.5.1@aar'
   implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.19.2'
   implementation 'org.videolan.android:libvlc-all:3.6.0'
   coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'

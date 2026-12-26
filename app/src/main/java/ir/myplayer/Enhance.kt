@@ -49,6 +49,9 @@ class VoiceProcessor : BaseAudioProcessor() {
   @Volatile var dirty = true
 
   @Volatile var smart = false
+  // neural network mode: follows speech through the whole film
+  @Volatile var ai = false
+  @Volatile var live: LiveAi? = null
   private val low = Biquad(); private val presence = Biquad(); private val high = Biquad()
   private var eLow = 0.0; private var ePres = 0.0; private var eHigh = 0.0
   private var level = 0.0; private var auto = 1.0; private var tick = 0
@@ -118,6 +121,8 @@ class VoiceProcessor : BaseAudioProcessor() {
     val channels = inputAudioFormat.channelCount
     val out = replaceOutputBuffer(input.remaining())
     // nothing to change: copy the block as is and leave the CPU to the video
+    val neural = if (ai) live else null
+    if (neural != null) { neural.process(input, out, channels, inputAudioFormat.sampleRate); out.flip(); return }
     if (!on && !smart && !measuring) { out.put(input); out.flip(); return }
     val g = 10.0.pow(gain / 20.0)
     var ch = 0
@@ -144,7 +149,7 @@ class VoiceProcessor : BaseAudioProcessor() {
     out.flip()
   }
 
-  override fun onFlush() { low.clear(); presence.clear(); high.clear(); eLow = 0.0; ePres = 0.0; eHigh = 0.0; level = 0.0; auto = 1.0; hp.clear(); pk.clear(); lp.clear(); bands.forEach { it.first.clear(); it.second.clear() } }
+  override fun onFlush() { live?.reset(); low.clear(); presence.clear(); high.clear(); eLow = 0.0; ePres = 0.0; eHigh = 0.0; level = 0.0; auto = 1.0; hp.clear(); pk.clear(); lp.clear(); bands.forEach { it.first.clear(); it.second.clear() } }
 }
 
 class Enhancer(private val context: Context, val audio: VoiceProcessor, private val panel: SidePanel,
@@ -160,8 +165,15 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
   init {
     audio.on = prefs.getBoolean("enAudio", false)
     audio.smart = prefs.getBoolean("enSmart", false)
+    if (prefs.getBoolean("enAi", false)) startAi()
     audio.bass = prefs.getInt("enBass", 120); audio.voice = prefs.getInt("enVoice", 5)
     audio.hiss = prefs.getInt("enHiss", 10000); audio.gain = prefs.getInt("enGain", 3)
+  }
+
+  private fun startAi() {
+    if (audio.live == null) audio.live = runCatching { LiveAi(context) }.getOrNull()
+    audio.ai = audio.live != null
+    if (!audio.ai) toast(context.tr("هوش مصنوعی روی این گوشی اجرا نشد", "The AI could not start on this phone"))
   }
 
   private fun save() {
@@ -212,6 +224,10 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
   fun show() {
     panel.open(context.tr("بهبود صدا و تصویر", "Enhance"))
     fun slider(t: String, lo: Int, hi: Int, value: Int, set: (Int) -> Unit) = panel.slider(t, lo, hi, value) { set(it); save() }
+    panel.toggle(context.tr("تنظیم صدا با هوش مصنوعی (کل فیلم)", "AI sound (whole film)"), audio.ai) {
+      if (it) startAi() else audio.ai = false
+      prefs.edit().putBoolean("enAi", audio.ai).apply()
+    }
     panel.toggle(context.tr("صدای هوشمند (خودکار برای همه‌ی صحنه‌ها)", "Smart audio"), audio.smart) { audio.smart = it; audio.dirty = true; save() }
     panel.toggle(context.tr("بهبود صدا", "Enhance audio"), audio.on) { audio.on = it; save() }
     panel.chips(listOf(context.tr("تنظیم خودکار صدا", "Auto audio")), -1, 1) { panel.close(); autoAudio() }
