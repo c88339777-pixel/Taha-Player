@@ -20,9 +20,6 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           fi
-      # keep the same signing key between builds, so an update installs over the old version
-      - uses: actions/cache@v4
-        with: { path: ~/.android/debug.keystore, key: xylen-debug-key }
       - run: gradle assembleRelease --stacktrace
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -58,5 +55,5 @@ jobs:
             gh release upload "v$VERSION" "XylenPlayer-$VERSION-arm64.apk" --clobber
           else
             gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "هماهنگی زیرنویس: اگر تطبیق سریع جواب ندهد، کل فیلم بررسی می‌شود و زیرنویس بخش‌به‌بخش هماهنگ می‌شود"
+              --notes "ظاهر جدید (سبک MX) در هر سه موتور، پخش لینک اینترنتی، امضای ثابت"
           fi

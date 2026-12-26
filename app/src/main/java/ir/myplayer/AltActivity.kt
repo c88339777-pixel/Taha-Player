@@ -11,7 +11,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -44,7 +43,7 @@ class AltActivity : Activity() {
   private var scrubFrom = 0L
   private var dragging = false
   private var multi = false
-  private var remaining = false
+  private var remaining = true
   private var introStart = -1L
   private var introEnd = -1L
   private var pointA = -1L
@@ -57,16 +56,11 @@ class AltActivity : Activity() {
   private var extText: String? = null
   private var extExt = "srt"
   private var delayMs = 0L
-  private var subScale = 1.0
   private var playingShown = false
 
   private lateinit var root: FrameLayout
   private lateinit var ui: FrameLayout
-  private lateinit var top: LinearLayout
-  private lateinit var bottom: LinearLayout
-  private lateinit var side: LinearLayout
-  private lateinit var unlock: View
-  private lateinit var playBtn: View
+  private lateinit var chrome: Chrome
   private lateinit var name: TextView
   private lateinit var cur: TextView
   private lateinit var dur: TextView
@@ -167,7 +161,7 @@ class AltActivity : Activity() {
 
   private fun playing(on: Boolean) {
     playingShown = on
-    setIcon(playBtn, if (on) Icon.PAUSE_BOLD else Icon.PLAY, Color.BLACK)
+    chrome.setPlaying(on)
     poke()
   }
 
@@ -211,15 +205,13 @@ class AltActivity : Activity() {
       zoom = prefs.getFloat("z_$key", 1f); mode = prefs.getInt("m_$key", 0); aspect = prefs.getInt("a_$key", 0)
       val intro = introKey()
       introStart = prefs.getLong("is_$intro", -1); introEnd = prefs.getLong("ie_$intro", -1)
-      extText = null; delayMs = 0; subScale = 1.0
+      extText = null; delayMs = 0
       val saved = File(filesDir, "sub_${key.hashCode()}")
       val mime = prefs.getString("sm_$key", null)
       if (mime != null && saved.exists()) {
         extText = saved.readText()
         extExt = if (mime.contains("vtt")) "vtt" else if (mime.contains("ssa")) "ass" else "srt"
         delayMs = prefs.getLong("sd_$key", 0)
-        val factor = prefs.getFloat("sr_$key", 1f)
-        subScale = if (factor == 1f) 1.0 else factor.toDouble()
       }
     }
     runCatching { e.open(uri, pos) }.onFailure { return fail(it.message) }
@@ -251,23 +243,10 @@ class AltActivity : Activity() {
     val source = extText ?: return
     File(filesDir, "sub_${currentKey.hashCode()}").writeText(source)
     val mime = if (extExt == "vtt") "text/vtt" else if (extExt == "ass") "text/x-ssa" else "application/x-subrip"
-    prefs.edit().putString("sm_$currentKey", mime).putLong("sd_$currentKey", delayMs).putFloat("sr_$currentKey", subScale.toFloat()).apply()
-    val text = if (subScale != 1.0 && extExt != "ass") toSrt(parseCues(source), subScale, 0) else source
-    val file = File(cacheDir, "alt_sub_${text.hashCode()}." + if (subScale != 1.0 && extExt != "ass") "srt" else extExt).apply { writeText(text) }
+    prefs.edit().putString("sm_$currentKey", mime).putLong("sd_$currentKey", delayMs).apply()
+    val file = File(cacheDir, "alt_sub_${source.hashCode()}.$extExt").apply { writeText(source) }
     e.addSubtitle(file)
     e.subDelay = delayMs
-  }
-
-  private fun smartSync() {
-    if (extText != null && extExt == "ass") return toast(tr("برای ASS پشتیبانی نمی‌شود", "ASS is not supported"))
-    val key = currentKey
-    autoSync(Uri.parse(key), extText) { cues, fit ->
-      if (key != currentKey) return@autoSync
-      if (extText == null || fit.rewritten) { extText = toSrt(cues); extExt = "srt" }
-      delayMs = if (fit.rewritten) 0 else fit.offsetMs
-      subScale = if (fit.rewritten) 1.0 else fit.scale
-      loadSubtitle()
-    }
   }
 
   private fun matchRefreshRate() {
@@ -303,7 +282,7 @@ class AltActivity : Activity() {
       cur.text = time(now); dur.text = if (remaining) "-" + time(length - now) else time(length)
       seek.progress = (now * 1000 / length).toInt()
     }
-    if (e.playing != playingShown) { playingShown = e.playing; setIcon(playBtn, if (playingShown) Icon.PAUSE_BOLD else Icon.PLAY, Color.BLACK) }
+    if (e.playing != playingShown) { playingShown = e.playing; chrome.setPlaying(playingShown) }
     val speed = e.rate
     val text = (if (speed == speed.toInt().toFloat()) "${speed.toInt()}" else "$speed") + "×"
     if (speedKey.text.toString() != text) speedKey.text = text
@@ -318,14 +297,9 @@ class AltActivity : Activity() {
     }
   }
 
-  private fun setIcon(v: View, d: String, color: Int = Color.WHITE) {
-    val filled = d == Icon.PLAY || d == Icon.PAUSE_BOLD || d == Icon.PREV || d == Icon.NEXT
-    v.foreground = InsetDrawable(Icon(d, filled).tint(color), dp(if (v.tag == "big") 13 else 10))
-  }
-
   private fun showUi() {
     ui.fadeIn()
-    if (!locked) { top.fadeIn(-dp(24).toFloat()); bottom.fadeIn(dp(24).toFloat()) }
+    if (!locked) { chrome.top.fadeIn(-dp(24).toFloat()); chrome.bottom.fadeIn(dp(24).toFloat()) }
   }
   private fun hideUi() = ui.fadeOut()
   private fun poke() { showUi(); handler.removeCallbacks(hide); handler.postDelayed(hide, 4000) }
@@ -338,41 +312,25 @@ class AltActivity : Activity() {
   private fun buildUi() {
     fun pill(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
     fun label(t: String, sp: Float) = TextView(this).apply { text = t; textSize = sp; setTextColor(Color.WHITE); gravity = Gravity.CENTER }
-    fun button(d: String, what: String, size: Int = 44, f: () -> Unit) = View(this).apply {
-      layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { setMargins(dp(2), 0, dp(2), 0) }
-      if (size > 48) tag = "big"
-      contentDescription = what; tooltipText = what
-      setIcon(this, d)
-      setOnClickListener { f(); if (!locked && !panel.isOpen) poke() }
-      pressable()
-    }
-    ui = FrameLayout(this)
-    top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; layoutDirection = if (isFa) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR; setPadding(dp(16), dp(10), dp(16), dp(10)); setBackgroundColor(skin.bar) }
-    name = label("", 15f).apply { setTypeface(null, Typeface.BOLD); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.START; setPadding(dp(8), 0, dp(8), 0) }
-    top.addView(button(if (isFa) Icon.BACK_RTL else Icon.BACK, tr("بازگشت", "Back")) { finish() })
-    top.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
-    top.addView(label(kind, 14f).apply { setTypeface(null, Typeface.BOLD); setOnClickListener { engineMenu() } }, dp(48), dp(44))
-    top.addView(button(Icon.AUDIO, tr("صدا", "Audio")) { audioPanel() })
-    top.addView(button(Icon.SUB, tr("زیرنویس", "Subtitle")) { subtitlePanel() })
-    top.addView(button(Icon.MORE, tr("امکانات", "More")) { moreMenu() })
+    val id = resources.getIdentifier("vazirmatn", "font", packageName)
+    val face = if (id != 0) resources.getFont(id) else Typeface.DEFAULT
 
-    side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; background = pill(0xAA000000.toInt(), 24); setPadding(dp(6), dp(6), dp(6), dp(6)) }
-    speedKey = label("1×", 14f).apply { setTypeface(null, Typeface.BOLD); setOnClickListener { speedPanel() } }
-    side.addView(speedKey, dp(44), dp(44))
-    side.addView(button(Icon.CAMERA, tr("عکس", "Screenshot")) { screenshot() })
-    side.addView(button(Icon.ROTATE, tr("چرخش", "Rotate")) {
-      requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-    })
-
-    bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; setPadding(dp(16), dp(6), dp(16), dp(10)); setBackgroundColor(skin.bar) }
-    val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-    cur = label("0:00", 12f).apply { setTextColor(ACCENT) }; dur = label("0:00", 12f)
+    chrome = Chrome(this, root, face, Actions(
+      back = { finish() }, audio = { audioPanel() }, subtitle = { subtitlePanel() }, engine = { engineMenu() }, more = { moreMenu() },
+      equalizer = { equalizerMenu() }, speed = { speedPanel() }, screenshot = { screenshot() },
+      background = { val on = !prefs.getBoolean("bg", false); prefs.edit().putBoolean("bg", on).apply(); chrome.setBackgroundPlay(on); toast(tr("پخش در پس‌زمینه: ", "Background play: ") + if (on) tr("روشن", "On") else tr("خاموش", "Off")) },
+      rotate = { requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE },
+      abRepeat = { abStep() }, repeat = { repeatMenu() }, sleep = { sleepMenu() }, playlist = { playlistPanel() }, goTo = { goToTime() },
+      previous = { if (index > 0) open(index - 1) else seekTo(0) }, play = { toggle() }, next = { if (index < uris.lastIndex) open(index + 1) },
+      fit = { mode = (mode + 1) % 4; zoom = 1f; applyMode(); toast(modes()[mode]) }, fitLong = { ratioMenu() },
+      pip = { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) },
+      lock = { locked = it; if (it) restartChip.visibility = View.GONE },
+      touched = { if (!panel.isOpen) poke() }
+    ))
+    ui = chrome.ui; name = chrome.name; speedKey = chrome.speedKey; cur = chrome.cur; dur = chrome.dur; seek = chrome.seek
+    chrome.engineKey.text = kind
+    chrome.setBackgroundPlay(prefs.getBoolean("bg", false))
     dur.setOnClickListener { remaining = !remaining; refresh(); poke() }
-    seek = SeekBar(this).apply {
-      max = 1000; progressDrawable = seekTrack(this@AltActivity)
-      thumb = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ACCENT); setSize(dp(12), dp(12)) }
-      splitTrack = false; setPadding(dp(12), 0, dp(12), 0)
-    }
     seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
       override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) {
         val length = engine?.length ?: 0L
@@ -381,40 +339,6 @@ class AltActivity : Activity() {
       override fun onStartTrackingTouch(s: SeekBar) { dragging = true; preview.visibility = View.VISIBLE; showFrame(engine?.time ?: 0L) }
       override fun onStopTrackingTouch(s: SeekBar) { dragging = false; preview.visibility = View.GONE; seekTo((engine?.length ?: 0L) * s.progress / 1000) }
     })
-    line.addView(cur); line.addView(seek, LinearLayout.LayoutParams(0, dp(32), 1f)); line.addView(dur)
-
-    val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-    tools.addView(button(Icon.LOCK, tr("قفل صفحه", "Lock")) {
-      locked = true; top.visibility = View.GONE; side.visibility = View.GONE; bottom.visibility = View.GONE; unlock.visibility = View.VISIBLE
-    })
-    tools.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-    tools.addView(button(Icon.PREV, tr("قبلی", "Previous")) { if (index > 0) open(index - 1) else seekTo(0) })
-    playBtn = button(Icon.PLAY, tr("پخش و توقف", "Play/Pause"), 64) { toggle() }
-    playBtn.background = pill(ACCENT, 32)
-    setIcon(playBtn, Icon.PLAY, Color.BLACK)
-    tools.addView(playBtn)
-    tools.addView(button(Icon.NEXT, tr("بعدی", "Next")) { if (index < uris.lastIndex) open(index + 1) })
-    tools.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-    val fit = button(Icon.FIT, tr("اندازه‌ی تصویر", "Picture size")) { mode = (mode + 1) % 4; zoom = 1f; applyMode(); toast(modes()[mode]) }
-    fit.setOnLongClickListener { ratioMenu(); true }
-    tools.addView(fit)
-    tools.addView(button(Icon.PIP, tr("تصویر در تصویر", "Picture in picture")) { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) })
-    bottom.addView(line); bottom.addView(tools)
-
-    unlock = button(Icon.UNLOCK, tr("باز کردن قفل", "Unlock"), 48) {}
-    unlock.background = pill(0xAA000000.toInt(), 24); unlock.visibility = View.GONE
-    unlock.setOnClickListener { locked = false; unlock.visibility = View.GONE; side.visibility = View.VISIBLE; top.visibility = View.VISIBLE; bottom.visibility = View.VISIBLE; poke() }
-
-    ui.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-    ui.addView(side, FrameLayout.LayoutParams(dp(60), -2, Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(80); rightMargin = dp(14) })
-    ui.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-    ui.addView(unlock, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER_VERTICAL or Gravity.LEFT).apply { leftMargin = dp(14) })
-    ui.setOnApplyWindowInsetsListener { v, insets ->
-      val c = insets.displayCutout
-      v.setPadding(c?.safeInsetLeft ?: 0, c?.safeInsetTop ?: 0, c?.safeInsetRight ?: 0, c?.safeInsetBottom ?: 0)
-      insets
-    }
-    root.addView(ui)
     preview = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
     previewImage = ImageView(this).also { preview.addView(it, dp(160), dp(90)) }
     previewTime = label("", 14f).also { preview.addView(it) }
@@ -430,7 +354,7 @@ class AltActivity : Activity() {
     }
     root.addView(restartChip, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.LEFT).apply { bottomMargin = dp(140); leftMargin = dp(24) })
     stats = label("", 11f).apply { gravity = Gravity.LEFT; background = pill(0x99000000.toInt(), 10); setPadding(dp(10), dp(6), dp(10), dp(6)); visibility = View.GONE; textDirection = View.TEXT_DIRECTION_LTR }
-    root.addView(stats, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT).apply { topMargin = dp(80); leftMargin = dp(24) })
+    root.addView(stats, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT).apply { topMargin = dp(140); leftMargin = dp(24) })
     level = LevelBar(this).apply { visibility = View.GONE }
     root.addView(level, FrameLayout.LayoutParams(dp(72), dp(200), Gravity.CENTER_VERTICAL or Gravity.LEFT).apply { leftMargin = dp(32); rightMargin = dp(32) })
     osd = label("", 20f).apply { background = pill(0xBB000000.toInt(), 40); setPadding(dp(22), dp(12), dp(22), dp(12)); visibility = View.GONE }
@@ -597,7 +521,6 @@ class AltActivity : Activity() {
     openPanel(tr("زیرنویس", "Subtitle"))
     tracks(false) { subtitlePanel() }
     panel.divider()
-    panel.item(tr("هماهنگی خودکار با هوش مصنوعی", "Auto sync (AI)")) { panel.close(); smartSync() }
     panel.item(tr("باز کردن فایل", "Open")) { panel.close(); startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 3) }
     panel.number(tr("هماهنگی", "Synchronization"), delayMs / 1000.0, -600.0, 600.0, 0.1, "s") {
       delayMs = Math.round(it * 1000); e.subDelay = delayMs
@@ -826,6 +749,8 @@ class AltActivity : Activity() {
     if (loadingFrame) return
     loadingFrame = true
     val key = currentKey
+    val scheme = Uri.parse(key).scheme
+    if (scheme != "content" && scheme != "file") { loadingFrame = false; return }
     frames.execute {
       val frame = runCatching {
         if (retrieverKey != key) {
@@ -864,7 +789,7 @@ class AltActivity : Activity() {
       if (!utf16 && text.contains('\uFFFD')) text = String(bytes, Charset.forName("windows-1256"))
       extText = text.removePrefix("\uFEFF")
       extExt = if (file.endsWith(".vtt", true)) "vtt" else if (file.endsWith(".ass", true) || file.endsWith(".ssa", true)) "ass" else "srt"
-      delayMs = 0; subScale = 1.0
+      delayMs = 0
       loadSubtitle()
     }.onFailure { toast(tr("ناموفق", "Failed")) }
   }

@@ -320,7 +320,8 @@ class MpvEngine(private val a: Activity, session: Int) : Engine, SurfaceHolder.C
   private fun load(uri: Uri, startMs: Long) {
     val path = runCatching {
       if (uri.scheme == "content") "fdclose://" + a.contentResolver.openFileDescriptor(uri, "r")!!.detachFd()
-      else uri.path ?: uri.toString()
+      else if (uri.scheme == "file") uri.path!!
+      else uri.toString()
     }.getOrElse { listener(Event.ERROR); return }
     loaded = false; starting = false
     MPVLib.setPropertyString("start", if (startMs > 0) "${startMs / 1000.0}" else "none")

@@ -93,6 +93,7 @@ class MainActivity : Activity() {
       background = round(0x33808C99, 24); setPadding(dp(18), dp(10), dp(18), dp(10)); setOnClickListener { f() }
     }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
     chip(tr("انتخاب فایل", "Open file")) { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) }
+    chip(tr("پخش لینک", "Play a link")) { openLink() }
     chip(tr("مرتب‌سازی", "Sort")) { prefs.edit().putBoolean("byName", !prefs.getBoolean("byName", false)).apply(); show() }
 
     chip(tr("رنگ پلیر", "Player color")) { pickSkin { recreate() } }
@@ -233,6 +234,25 @@ class MainActivity : Activity() {
   private fun enter() {
     grid.visibility = View.INVISIBLE; grid.alpha = 0f; grid.translationY = dp(16).toFloat(); grid.visibility = View.VISIBLE
     grid.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+  }
+
+  // a direct address of a video or stream (mp4, mkv, m3u8, rtsp ...)
+  private fun openLink() {
+    val input = EditText(this).apply {
+      hint = "https://…/film.mp4"; isSingleLine = true; textDirection = View.TEXT_DIRECTION_LTR
+      inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+      setText(prefs.getString("lastUrl", "")); selectAll()
+    }
+    AlertDialog.Builder(this).setTitle(tr("پخش لینک", "Play a link")).setView(input)
+      .setPositiveButton(tr("پخش", "Play")) { _, _ ->
+        val address = input.text.toString().trim()
+        val uri = Uri.parse(address)
+        if (uri.scheme?.lowercase() in listOf("http", "https", "rtsp", "rtmp")) {
+          prefs.edit().putString("lastUrl", address).apply()
+          play(arrayListOf(uri), 0)
+        } else Toast.makeText(this, tr("آدرس باید با http یا https شروع شود", "The address must start with http or https"), Toast.LENGTH_LONG).show()
+      }
+      .setNegativeButton(android.R.string.cancel, null).show()
   }
 
   private fun play(uris: ArrayList<Uri>, i: Int) =
