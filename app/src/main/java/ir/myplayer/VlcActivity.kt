@@ -35,6 +35,7 @@ class VlcActivity : Activity() {
   private var descriptor: ParcelFileDescriptor? = null
   private var surfaceLost = false
   private var subtitle: Uri? = null
+  private var externalText: String? = null
   private var attached = false
   private var locked = false
   private var scale = 0
@@ -140,7 +141,7 @@ class VlcActivity : Activity() {
     val key = uri.toString()
     prefs.edit().putString("last", key).apply()
     val resumeAt = prefs.getLong(key, 0)
-    subtitle = null
+    subtitle = null; externalText = null
     name.text = runCatching {
       contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
     }.getOrNull() ?: uri.lastPathSegment ?: ""
@@ -406,8 +407,19 @@ class VlcActivity : Activity() {
     openPanel(tr("زیرنویس", "Subtitle"))
     mp.spuTracks?.forEach { t -> panel.radio(t.name, t.id == mp.spuTrack) { mp.setSpuTrack(t.id); subtitlePanel() } }
     panel.divider()
+    panel.item(tr("هماهنگی خودکار با هوش مصنوعی", "Auto sync (AI)")) { panel.close(); smartSync() }
     panel.item(tr("باز کردن فایل", "Open")) { panel.close(); startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 3) }
     panel.number(tr("هماهنگی", "Synchronization"), mp.spuDelay / 1000000.0, -600.0, 600.0, 0.1, "s") { mp.setSpuDelay(Math.round(it * 1000000)) }
+  }
+
+  private fun smartSync() {
+    val opened = index
+    autoSync(uris[index], externalText) { cues, fit ->
+      if (opened != index) return@autoSync
+      val copy = File(cacheDir, "vlc_synced_${fit.offsetMs}.srt").apply { writeText(toSrt(cues, fit.scale, fit.offsetMs)) }
+      player?.setSpuDelay(0)
+      player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(copy), true)
+    }
   }
 
   private fun engineMenu() {
@@ -436,6 +448,7 @@ class VlcActivity : Activity() {
       var text = String(bytes, if (utf16) Charsets.UTF_16 else Charsets.UTF_8)
       if (!utf16 && text.contains('\uFFFD')) text = String(bytes, Charset.forName("windows-1256"))
       val copy = File(cacheDir, "vlc_sub." + file.substringAfterLast('.', "srt")).apply { writeText(text.removePrefix("\uFEFF")) }
+      externalText = text.removePrefix("\uFEFF")
       val uri = Uri.fromFile(copy)
       // picking a file stops this screen; apply now if playing, otherwise when playback starts
       if (player?.isPlaying == true) player?.addSlave(IMedia.Slave.Type.Subtitle, uri, true) else subtitle = uri

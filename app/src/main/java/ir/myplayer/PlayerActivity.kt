@@ -113,6 +113,7 @@ class PlayerActivity : Activity() {
   private var extText: String? = null
   private var extMime = MimeTypes.APPLICATION_SUBRIP
   private var delayMs = 0L
+  private var subScale = 1.0
   private var equalizer: Equalizer? = null
   private var booster: LoudnessEnhancer? = null
   // smoothness
@@ -282,7 +283,7 @@ class PlayerActivity : Activity() {
         if (fresh) {
           fps = 0f; synchronized(deltas) { lastPts = -1; deltas.clear() }
           currentKey = key
-          pointA = -1; pointB = -1; extText = null; delayMs = 0
+          pointA = -1; pointB = -1; extText = null; delayMs = 0; subScale = 1.0
           restore(key)
         }
         name.text = title(key)
@@ -672,7 +673,7 @@ class PlayerActivity : Activity() {
     text = text.removePrefix("\uFEFF")
     extText = text
     extMime = mime(name)
-    delayMs = 0
+    delayMs = 0; subScale = 1.0
     loadSubtitle()
   }
 
@@ -683,7 +684,7 @@ class PlayerActivity : Activity() {
     return text.lines().joinToString("\n") { row ->
       if (!row.contains("-->")) row else stamp.replace(row) { m ->
         val (h, min, sec, sep, ms) = m.destructured
-        val t = ((h.toLongOrNull() ?: 0L) * 3600000 + min.toLong() * 60000 + sec.toLong() * 1000 + ms.toLong() + delayMs).coerceAtLeast(0)
+        val t = ((h.toLongOrNull() ?: 0L) * 3600000 + min.toLong() * 60000 + sec.toLong() * 1000 + ms.toLong()).let { Math.round(it * subScale) + delayMs }.coerceAtLeast(0)
         "%02d:%02d:%02d%s%03d".format(java.util.Locale.US, t / 3600000, t / 60000 % 60, t / 1000 % 60, sep, t % 1000)
       }
     }
@@ -693,7 +694,7 @@ class PlayerActivity : Activity() {
     val source = extText ?: return
     val id = currentKey.hashCode()
     File(filesDir, "sub_$id").writeText(source)
-    prefs.edit().putString("sm_$currentKey", extMime).putLong("sd_$currentKey", delayMs).apply()
+    prefs.edit().putString("sm_$currentKey", extMime).putLong("sd_$currentKey", delayMs).putFloat("sr_$currentKey", subScale.toFloat()).apply()
     val file = File(cacheDir, "sub_$id").apply { writeText(shifted(source)) }
     val sub = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file)).setId("ext").setMimeType(extMime).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
     val i = player.currentMediaItemIndex
@@ -708,6 +709,18 @@ class PlayerActivity : Activity() {
     player.prepare()
     player.seekTo(i, pos)
     player.play()
+  }
+
+  private fun smartSync() {
+    if (extText != null && extMime == MimeTypes.TEXT_SSA) return toast(tr("برای ASS پشتیبانی نمی‌شود", "ASS is not supported"))
+    val key = currentKey
+    autoSync(Uri.parse(key), extText) { cues, fit ->
+      if (key != currentKey) return@autoSync
+      // a subtitle from inside the video becomes a separate one, so that it can be shifted
+      if (extText == null) { extText = toSrt(cues); extMime = MimeTypes.APPLICATION_SUBRIP }
+      delayMs = fit.offsetMs; subScale = fit.scale
+      loadSubtitle()
+    }
   }
 
   private fun saveView() {
@@ -737,6 +750,8 @@ class PlayerActivity : Activity() {
     extText = saved.readText()
     extMime = mimeType
     delayMs = prefs.getLong("sd_$key", 0)
+    val saved_scale = prefs.getFloat("sr_$key", 1f)
+    subScale = if (saved_scale == 1f) 1.0 else saved_scale.toDouble()
     view.post { if (currentKey == key) loadSubtitle() }
   }
 
@@ -843,6 +858,7 @@ class PlayerActivity : Activity() {
     panel.open(tr("زیرنویس", "Subtitle"))
     tracks(C.TRACK_TYPE_TEXT) { subtitlePanel() }
     panel.divider()
+    panel.item(tr("هماهنگی خودکار با هوش مصنوعی", "Auto sync (AI)")) { panel.close(); smartSync() }
     panel.item(tr("باز کردن فایل", "Open")) { panel.close(); startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 3) }
     if (extText != null && extMime != MimeTypes.TEXT_SSA)
       panel.number(tr("هماهنگی", "Synchronization"), delayMs / 1000.0, -600.0, 600.0, 0.1, "s") {
