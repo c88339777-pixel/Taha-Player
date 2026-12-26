@@ -28,6 +28,7 @@ for engine in 0 1 2; do
   prefs $engine
   adb shell am start -W -n ir.myplayer/.PlayerActivity -d file:///sdcard/Movies/test.mkv
   sleep 12
+  shot plain$engine
   s=$(size); w=${s%x*}; h=${s#*x}
   # landscape: the long side is the width. A tap brings the controls up.
   adb shell input tap $((h / 2)) $((w / 2)); sleep 1.5

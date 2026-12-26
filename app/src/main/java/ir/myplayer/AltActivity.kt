@@ -88,6 +88,7 @@ class AltActivity : Activity() {
   private val hideRestart = Runnable { restartChip.visibility = View.GONE }
   private val sleep = Runnable { engine?.pause() }
   private var ticks = 0
+  private var played = false
   private val tick = object : Runnable { override fun run() { refresh(); handler.postDelayed(this, 500) } }
   private val abLoop = object : Runnable {
     override fun run() {
@@ -144,19 +145,27 @@ class AltActivity : Activity() {
         playing(true)
         e.scale(mode, ratio())
         applyPicture()
+        orient()
+        // a stream may report the picture size only a moment after it starts
+        handler.postDelayed({ orient() }, 1500)
         handler.postDelayed({ matchRefreshRate() }, 800)
       }
       Event.PAUSED -> playing(false)
       Event.SIZE -> {
-        val w = e.videoWidth; val h = e.videoHeight
-        if (w > 0 && h > 0 && !isInPictureInPictureMode) requestedOrientation =
-          if (w >= h) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        orient()
         applyPicture()
         matchRefreshRate()
       }
       Event.ENDED -> handler.post { ended() }
       Event.ERROR -> fail(null)
     }
+  }
+
+  private fun orient() {
+    val e = engine ?: return
+    val w = e.videoWidth; val h = e.videoHeight
+    if (w > 0 && h > 0 && !isInPictureInPictureMode) requestedOrientation =
+      if (w >= h) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
   }
 
   private fun playing(on: Boolean) {
@@ -166,6 +175,8 @@ class AltActivity : Activity() {
   }
 
   private fun ended() {
+    // "finished" without ever playing means the file or link could not be read
+    if (!played) { fail(null); return }
     prefs.edit().putLong(currentKey, 0).apply()
     when {
       stopAtEnd -> { engine?.pause(); playing(false) }
@@ -193,6 +204,7 @@ class AltActivity : Activity() {
     val e = engine ?: return
     if (keep) save()
     index = i
+    played = false
     val uri = uris[i]
     val fresh = uri.toString() != currentKey
     currentKey = uri.toString()
@@ -282,6 +294,7 @@ class AltActivity : Activity() {
       cur.text = time(now); dur.text = if (remaining) "-" + time(length - now) else time(length)
       seek.progress = (now * 1000 / length).toInt()
     }
+    if (e.position > 0) played = true
     if (e.playing != playingShown) { playingShown = e.playing; chrome.setPlaying(playingShown) }
     val speed = e.rate
     val text = (if (speed == speed.toInt().toFloat()) "${speed.toInt()}" else "$speed") + "×"
