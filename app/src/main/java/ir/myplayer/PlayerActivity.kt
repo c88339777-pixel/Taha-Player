@@ -717,8 +717,9 @@ class PlayerActivity : Activity() {
     autoSync(Uri.parse(key), extText) { cues, fit ->
       if (key != currentKey) return@autoSync
       // a subtitle from inside the video becomes a separate one, so that it can be shifted
-      if (extText == null) { extText = toSrt(cues); extMime = MimeTypes.APPLICATION_SUBRIP }
-      delayMs = fit.offsetMs; subScale = fit.scale
+      if (extText == null || fit.rewritten) { extText = toSrt(cues); extMime = MimeTypes.APPLICATION_SUBRIP }
+      delayMs = if (fit.rewritten) 0 else fit.offsetMs
+      subScale = if (fit.rewritten) 1.0 else fit.scale
       loadSubtitle()
     }
   }

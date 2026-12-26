@@ -3,7 +3,8 @@ package ir.myplayer
 // pure logic: subtitle text <-> times, and finding how far the subtitle is from the speech
 class Cue(val start: Long, val end: Long, val text: String)
 
-class Fit(val offsetMs: Long, val scale: Double, val score: Double, val margin: Double)
+// rewritten: the lines themselves were moved piece by piece, so nothing is left to shift
+class Fit(val offsetMs: Long, val scale: Double, val score: Double, val margin: Double, val rewritten: Boolean = false, val pieces: Int = 1)
 
 private val STAMP = Regex("(?:(\\d+):)?(\\d{1,2}):(\\d{2})[,.](\\d{1,3})")
 
@@ -100,4 +101,108 @@ fun align(windows: List<Window>, cues: List<Cue>, reachMs: Long = 120000): Fit? 
   // only change the speed when that is clearly better
   val p = plain ?: return best
   return if (best != null && best.score > p.score * 1.12) best else p
+}
+
+class Pieces(val cues: List<Cue>, val offsets: List<Long>, val scale: Double, val trust: Double)
+
+// For a subtitle made for a different cut: the shift may change at a few places in the film.
+// `windows` cover the whole film in equal parts. A shift changes only where the sound clearly asks for it.
+fun alignPieces(windows: List<Window>, cues: List<Cue>, reachMs: Long = 600000): Pieces? {
+  if (windows.size < 2 || cues.size < 20) return null
+  val total = windows.sumOf { it.p.size }
+  val mean = windows.sumOf { w -> w.p.sumOf { it.toDouble() } } / total
+  val steps = (reachMs / BIN).toInt()
+  val shifts = 2 * steps + 1
+  // running sum of "more speech than usual", so that one line costs two lookups per shift
+  val sums = windows.map { w ->
+    val s = DoubleArray(w.p.size + 1)
+    for (i in w.p.indices) s[i + 1] = s[i] + (w.p[i] - mean)
+    s
+  }
+  var best: Pieces? = null
+  var bestTotal = 0.0
+  var plainTotal = 0.0
+  var plain: Pieces? = null
+  for (scale in SCALES) {
+    val from = IntArray(cues.size) { (cues[it].start * scale / BIN).toInt() }
+    val to = IntArray(cues.size) { (cues[it].end * scale / BIN).toInt() }
+    val gain = Array(windows.size) { n ->
+      val first = (windows[n].startMs / BIN).toInt()
+      val size = windows[n].p.size
+      val g = DoubleArray(shifts)
+      for (c in cues.indices) {
+        if (to[c] + steps <= first || from[c] - steps >= first + size) continue
+        for (k in 0 until shifts) {
+          val a = (from[c] + k - steps - first).coerceIn(0, size)
+          val b = (to[c] + k - steps - first).coerceIn(0, size)
+          if (b > a) g[k] += sums[n][b] - sums[n][a]
+        }
+      }
+      g
+    }
+    var noise = 0.0
+    for (g in gain) { val m = g.average(); noise += Math.sqrt(g.sumOf { (it - m) * (it - m) } / shifts) }
+    val cost = 4.0 * noise / windows.size
+    // best path of shifts through the film (Viterbi)
+    var score = gain[0].copyOf()
+    val back = Array(windows.size) { IntArray(shifts) }
+    for (n in 1 until windows.size) {
+      var top = 0
+      for (k in 1 until shifts) if (score[k] > score[top]) top = k
+      val next = DoubleArray(shifts)
+      for (k in 0 until shifts) {
+        var at = k
+        if (k > 0 && score[k - 1] > score[at]) at = k - 1
+        if (k < shifts - 1 && score[k + 1] > score[at]) at = k + 1
+        if (score[top] - cost > score[at]) at = top
+        next[k] = gain[n][k] + if (at == top && Math.abs(at - k) > 1) score[top] - cost else score[at]
+        back[n][k] = at
+      }
+      score = next
+    }
+    var k = 0
+    for (i in 1 until shifts) if (score[i] > score[k]) k = i
+    val value = score[k]
+    val path = IntArray(windows.size)
+    for (n in windows.size - 1 downTo 0) { path[n] = k; if (n > 0) k = back[n][k] }
+
+    var changes = 0
+    for (n in 1 until windows.size) if (Math.abs(path[n] - path[n - 1]) > 1) changes++
+    val offsets = path.map { (it - steps) * BIN }
+    val moved = cues.indices.map { c ->
+      // the part of the film this line lands in, using that part's own shift
+      var chosen = -1
+      for (n in windows.indices) {
+        val at = cues[c].start * scale + offsets[n]
+        if (at >= windows[n].startMs && at < windows[n].startMs + windows[n].p.size * BIN) { chosen = n; break }
+      }
+      if (chosen < 0) chosen = windows.indices.minByOrNull { Math.abs(cues[c].start * scale + offsets[it] - windows[it].startMs - windows[it].p.size * BIN / 2) }!!
+      Cue(Math.round(cues[c].start * scale) + offsets[chosen], Math.round(cues[c].end * scale) + offsets[chosen], cues[c].text)
+    }.filter { it.end > 0 }.sortedBy { it.start }
+    // how well the moved lines agree with the speech heard: the same correlation as for a single shift
+    val on = ByteArray(total + 1)
+    var base = 0
+    var dot = 0.0
+    var ones = 0
+    var spread = 0.0
+    for (w in windows) {
+      val first = (w.startMs / BIN).toInt()
+      for (c in moved) {
+        val a = ((c.start / BIN).toInt() - first).coerceIn(0, w.p.size)
+        val b = ((c.end / BIN).toInt() - first).coerceIn(0, w.p.size)
+        for (i in a until b) on[base + i] = 1
+      }
+      for (i in w.p.indices) { spread += (w.p[i] - mean) * (w.p[i] - mean); if (on[base + i].toInt() == 1) { dot += w.p[i] - mean; ones++ } }
+      base += w.p.size
+    }
+    val varOn = ones.toDouble() * (total - ones) / total
+    val match = if (varOn > 0 && spread > 0) dot / Math.sqrt(spread * varOn) else 0.0
+    // many jumps mean the path is chasing noise
+    val found = Pieces(moved, offsets, scale, if (changes > 12) 0.0 else match)
+    // every change of shift has already been paid for in the score
+    if (scale == 1.0) { plain = found; plainTotal = value }
+    if (best == null || value > bestTotal) { best = found; bestTotal = value }
+  }
+  // only change the speed when that is clearly better
+  return if (bestTotal > plainTotal * 1.12) best else plain
 }

@@ -263,8 +263,9 @@ class AltActivity : Activity() {
     val key = currentKey
     autoSync(Uri.parse(key), extText) { cues, fit ->
       if (key != currentKey) return@autoSync
-      if (extText == null) { extText = toSrt(cues); extExt = "srt" }
-      delayMs = fit.offsetMs; subScale = fit.scale
+      if (extText == null || fit.rewritten) { extText = toSrt(cues); extExt = "srt" }
+      delayMs = if (fit.rewritten) 0 else fit.offsetMs
+      subScale = if (fit.rewritten) 1.0 else fit.scale
       loadSubtitle()
     }
   }

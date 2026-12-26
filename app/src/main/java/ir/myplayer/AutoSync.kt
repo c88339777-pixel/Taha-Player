@@ -126,7 +126,7 @@ private fun sound(context: Context, uri: Uri, track: Int, start: Long, length: L
   }
 }
 
-private fun listen(context: Context, uri: Uri, cues: List<Cue>, say: (String) -> Unit, stop: () -> Boolean): Fit {
+private fun listen(context: Context, uri: Uri, cues: List<Cue>, say: (String) -> Unit, stop: () -> Boolean): Pair<List<Cue>, Fit> {
   val extractor = MediaExtractor()
   var track = -1
   var duration = 0L
@@ -150,27 +150,50 @@ private fun listen(context: Context, uri: Uri, cues: List<Cue>, say: (String) ->
   val length = if (starts.size == 1) duration else part
   val windows = ArrayList<Window>()
   Voice(context).use { voice ->
-    starts.forEachIndexed { n, start ->
+    fun hear(start: Long, ms: Long): Window {
+      val p = voice.probabilities(sound(context, uri, track, start, ms, stop), stop)
       if (stop()) throw SyncFailed("")
-      say(context.tr("گوش دادن به فیلم… ${n + 1} از ${starts.size}", "Listening… ${n + 1} of ${starts.size}"))
-      val p = voice.probabilities(sound(context, uri, track, start, length, stop), stop)
-      val bins = FloatArray((length / BIN).toInt())
+      val bins = FloatArray((ms / BIN).toInt())
       val count = IntArray(bins.size)
       for (i in p.indices) {
         val b = ((i * FRAME + FRAME / 2) * 1000L / RATE / BIN).toInt()
         if (b < bins.size) { bins[b] += p[i]; count[b]++ }
       }
       for (i in bins.indices) if (count[i] > 0) bins[i] /= count[i].toFloat()
-      windows.add(Window(start, bins))
-      // if two thirds of the film already give a clear answer, stop early
-      if (n == 3) align(windows, cues)?.let { if (it.score > 0.3 && it.margin > 0.08 && it.scale == 1.0) return it }
+      return Window(start, bins)
     }
+    // first the quick way: a few parts and one shift for the whole film
+    starts.forEachIndexed { n, start ->
+      if (stop()) throw SyncFailed("")
+      say(context.tr("گوش دادن به فیلم… ${n + 1} از ${starts.size}", "Listening… ${n + 1} of ${starts.size}"))
+      windows.add(hear(start, length))
+      // if two thirds of the film already give a clear answer, stop early
+      if (n == 3) align(windows, cues)?.let { if (it.score > 0.3 && it.margin > 0.08 && it.scale == 1.0) return cues to it }
+    }
+    say(context.tr("تطبیق زیرنویس…", "Matching the subtitle…"))
+    val fit = align(windows, cues)
+    if (fit != null && fit.score >= 0.08 && fit.margin >= 0.015) return cues to fit
+
+    // no single clear shift: hear the whole film and let the shift change between parts
+    val piece = 300000L
+    val all = ArrayList<Window>()
+    var at = 0L
+    while (at < duration - 30000) {
+      say(context.tr("بررسی دقیق کل فیلم… ${at * 100 / duration}٪ (چند دقیقه طول می‌کشد)", "Checking the whole film… ${at * 100 / duration}% (takes a few minutes)"))
+      all.add(hear(at, minOf(piece, duration - at)))
+      at += piece
+    }
+    say(context.tr("تطبیق زیرنویس…", "Matching the subtitle…"))
+    val found = alignPieces(all, cues)
+    if (found != null && found.trust >= 0.12) {
+      var changes = 1
+      for (i in 1 until found.offsets.size) if (Math.abs(found.offsets[i] - found.offsets[i - 1]) > BIN) changes++
+      return found.cues to Fit(found.offsets[0], found.scale, found.trust, 0.0, true, changes)
+    }
+    val percent = Math.round((found?.trust ?: 0.0) * 100).coerceAtLeast(0)
+    throw SyncFailed(context.tr("کل فیلم بررسی شد ولی تطبیق مطمئنی پیدا نشد (امتیاز $percent). احتمالاً متن این زیرنویس برای این فیلم نیست.",
+      "The whole film was checked but there is no confident match (score $percent). This subtitle is probably for something else."))
   }
-  say(context.tr("تطبیق زیرنویس…", "Matching the subtitle…"))
-  val fit = align(windows, cues)
-  if (fit == null || fit.score < 0.08 || fit.margin < 0.015)
-    throw SyncFailed(context.tr("تطبیق مطمئنی پیدا نشد؛ شاید این زیرنویس برای نسخه‌ی دیگری است", "No confident match; this subtitle may belong to another release"))
-  return fit
 }
 
 // lines of the chosen file, or of the subtitle inside the video
@@ -194,7 +217,7 @@ fun Activity.autoSync(uri: Uri, external: String?, done: (List<Cue>, Fit) -> Uni
   Thread {
     val result = runCatching {
       val cues = lines(this, uri, external, say)
-      cues to listen(this, uri, cues, say) { cancelled.get() || isDestroyed }
+      listen(this, uri, cues, say) { cancelled.get() || isDestroyed }
     }
     runOnUiThread {
       if (cancelled.get() || isDestroyed) return@runOnUiThread
@@ -203,7 +226,8 @@ fun Activity.autoSync(uri: Uri, external: String?, done: (List<Cue>, Fit) -> Uni
         done(cues, fit)
         val seconds = fit.offsetMs / 1000.0
         AlertDialog.Builder(this).setTitle(tr("هماهنگ شد", "Synchronized"))
-          .setMessage(tr("جابه‌جایی: $seconds ثانیه", "Shift: $seconds s") + if (fit.scale != 1.0) "\n" + tr("سرعت زیرنویس هم اصلاح شد", "Speed corrected too") else "")
+          .setMessage((if (fit.pieces > 1) tr("زیرنویس در ${fit.pieces} بخش جداگانه هماهنگ شد", "Synchronized in ${fit.pieces} separate parts")
+            else tr("جابه‌جایی: $seconds ثانیه", "Shift: $seconds s")) + if (fit.scale != 1.0) "\n" + tr("سرعت زیرنویس هم اصلاح شد", "Speed corrected too") else "")
           .setPositiveButton("OK", null).show()
       }.onFailure {
         AlertDialog.Builder(this).setTitle(tr("هماهنگ نشد", "Not synchronized")).setMessage(it.message ?: it.javaClass.simpleName).setPositiveButton("OK", null).show()
