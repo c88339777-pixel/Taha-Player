@@ -19,7 +19,7 @@ class Actions(
 
 // The one player screen shared by Exo, VLC and MPV (MX Player layout):
 // title bar, a row of round shortcuts under it, the time line and the transport buttons.
-class Chrome(private val a: Activity, root: FrameLayout, face: Typeface, private val act: Actions) {
+class Chrome(private val a: Activity, root: FrameLayout, private val face: Typeface, private val act: Actions) {
   private fun dp(n: Int) = (n * a.resources.displayMetrics.density).toInt()
   private fun label(t: String, sp: Float) = TextView(a).apply { text = t; textSize = sp; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = face; setShadowLayer(6f, 0f, 0f, Color.BLACK) }
   private fun shade(from: GradientDrawable.Orientation) = GradientDrawable(from, intArrayOf(0xCC000000.toInt(), 0x66000000, 0))
