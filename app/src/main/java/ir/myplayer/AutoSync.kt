@@ -106,7 +106,7 @@ private fun sound(context: Context, uri: Uri, track: Int, start: Long, length: L
       } else if (fed) idle++
     }
     // several input samples fall on one output sample: average them
-    for (i in out.indices) if (counts[i] > 1) out[i] /= counts[i]
+    for (i in out.indices) if (counts[i] > 1) out[i] = out[i] / counts[i].toFloat()
     return out
   } finally {
     runCatching { codec?.stop() }
@@ -176,17 +176,17 @@ private fun lines(context: Context, uri: Uri, external: String?, say: (String) -
 
 // runs in the background with a cancellable dialog; done gets the original lines and the correction
 fun Activity.autoSync(uri: Uri, external: String?, done: (List<Cue>, Fit) -> Unit) {
-  @Volatile var cancelled = false
+  val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
   val dialog = AlertDialog.Builder(this).setTitle(tr("هماهنگی هوشمند زیرنویس", "Smart subtitle sync")).setMessage("…")
-    .setNegativeButton(android.R.string.cancel) { _, _ -> cancelled = true }.setCancelable(false).show()
+    .setNegativeButton(android.R.string.cancel) { _, _ -> cancelled.set(true) }.setCancelable(false).show()
   val say: (String) -> Unit = { m -> runOnUiThread { if (!isDestroyed) dialog.setMessage(m) } }
   Thread {
     val result = runCatching {
       val cues = lines(this, uri, external, say)
-      cues to listen(this, uri, cues, say) { cancelled || isDestroyed }
+      cues to listen(this, uri, cues, say) { cancelled.get() || isDestroyed }
     }
     runOnUiThread {
-      if (cancelled || isDestroyed) return@runOnUiThread
+      if (cancelled.get() || isDestroyed) return@runOnUiThread
       dialog.dismiss()
       result.onSuccess { (cues, fit) ->
         done(cues, fit)
