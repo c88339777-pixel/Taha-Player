@@ -3,6 +3,9 @@ adb install app.apk; echo "install exit $?"
 adb push test.mkv /sdcard/Movies/test.mkv
 adb shell pm grant ir.myplayer android.permission.READ_MEDIA_VIDEO
 adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Movies/test.mkv
+adb shell content call --uri content://media/ --method scan_volume --arg external_primary
+sleep 10
 
 prefs() {
   adb shell am force-stop ir.myplayer
@@ -29,6 +32,8 @@ for engine in 0 1 2; do
   # landscape: the long side is the width. A tap brings the controls up.
   adb shell input tap $((h / 2)) $((w / 2)); sleep 1.5
   shot engine$engine
+  adb shell input tap $((h / 2)) $((w / 2)); sleep 0.5
+  adb shell dumpsys activity activities | grep -E "ResumedActivity" | head -3
   crashes
 done
 
@@ -39,7 +44,12 @@ for url in film.mp4 live.m3u8; do
     adb shell am start -W -n ir.myplayer/.PlayerActivity -d http://10.0.2.2:8000/$url
     sleep 12
     shot link-$engine-$url
+    adb shell dumpsys activity activities | grep -E "ResumedActivity" | head -3
+    s=$(size); w=${s%x*}; h=${s#*x}
+    adb shell input tap $((h / 2)) $((w / 2)); sleep 1.5
+    shot ui-$engine-$url
     crashes
+    adb logcat -d | grep -E "ir\.myplayer|am_finish|am_crash|am_anr|ANR in|$(adb shell pidof ir.myplayer | tr -d '\r') " | grep -E " [EWF] |ActivityTaskManager|ActivityManager|am_|vlc|VLC|mpv" | head -40
   done
 done
 
