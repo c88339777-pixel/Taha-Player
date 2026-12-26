@@ -119,6 +119,8 @@ class AltActivity : Activity() {
     kind = if (prefs.getInt("engine", 0) == 2) "MPV" else "VLC"
 
     root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(Color.BLACK) }
+    // most films are wide; turn upright later if this one is not
+    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     buildUi()
     panel = SidePanel(this, root)
     setContentView(root)
