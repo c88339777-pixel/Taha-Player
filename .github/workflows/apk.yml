@@ -31,11 +31,19 @@ jobs:
           VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           cp app/build/outputs/apk/release/app-release.apk "XylenPlayer-$VERSION.apk"
+      - name: small arm64 apk
+        run: |
+          gradle assembleRelease -Parm64
+          cp app/build/outputs/apk/release/app-release.apk "XylenPlayer-$VERSION-arm64.apk"
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          for f in *.apk; do echo "== $f $(stat -c %s $f)"; $BT/apksigner verify --print-certs $f | grep 'SHA-256' | head -1; done
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       - name: check contents
         run: |
           ls -l *.apk
-          unzip -l *.apk | grep '\.so$'
-          mkdir -p /tmp/a && unzip -o -q *.apk 'lib/arm64-v8a/libc++_shared.so' -d /tmp/a
+          unzip -l "XylenPlayer-$VERSION.apk" | grep '\.so$'
+          mkdir -p /tmp/a && unzip -o -q "XylenPlayer-$VERSION.apk" 'lib/arm64-v8a/libc++_shared.so' -d /tmp/a
           unzip -o -q "$(find ~/.gradle -name 'libmpv-0.5.1.aar' | head -1)" 'jni/arm64-v8a/libc++_shared.so' -d /tmp/a
           ls -l /tmp/a/lib/arm64-v8a/libc++_shared.so /tmp/a/jni/arm64-v8a/libc++_shared.so
       - uses: actions/upload-artifact@v4
@@ -46,8 +54,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release upload "v$VERSION" "XylenPlayer-$VERSION.apk" --clobber
+            # a published file is left alone: only missing ones are added
+            gh release upload "v$VERSION" "XylenPlayer-$VERSION-arm64.apk" --clobber
           else
-            gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
+            gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
               --notes "هماهنگی زیرنویس: اگر تطبیق سریع جواب ندهد، کل فیلم بررسی می‌شود و زیرنویس بخش‌به‌بخش هماهنگ می‌شود"
           fi
