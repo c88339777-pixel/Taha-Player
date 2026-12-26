@@ -294,7 +294,7 @@ class AltActivity : Activity() {
       cur.text = time(now); dur.text = if (remaining) "-" + time(length - now) else time(length)
       seek.progress = (now * 1000 / length).toInt()
     }
-    if (e.position > 0) played = true
+    if (now > 0) played = true
     if (e.playing != playingShown) { playingShown = e.playing; chrome.setPlaying(playingShown) }
     val speed = e.rate
     val text = (if (speed == speed.toInt().toFloat()) "${speed.toInt()}" else "$speed") + "×"
