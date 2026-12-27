@@ -324,7 +324,7 @@ class AltActivity : Activity() {
     if (!locked) { chrome.top.fadeIn(-dp(24).toFloat()); chrome.bottom.fadeIn(dp(24).toFloat()) }
   }
   private fun hideUi() = ui.fadeOut()
-  private fun poke() { showUi(); handler.removeCallbacks(hide); handler.postDelayed(hide, 4000) }
+  private fun poke() { if (isInPictureInPictureMode) return; showUi(); handler.removeCallbacks(hide); handler.postDelayed(hide, 4000) }
 
   private fun toast(s: String) {
     osd.text = s; osd.fadeIn()

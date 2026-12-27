@@ -17,6 +17,10 @@ class Backdrop(private val ui: View, private val video: () -> View?) {
   var shader: BitmapShader? = null
     private set
   private var back: Bitmap? = null
+  private var scratch: Bitmap? = null
+  private var wasShown = false
+  private val places = HashMap<View, Long>()
+  private val spot = IntArray(2)
   private var frame: Bitmap? = null
   private var pixels = IntArray(0)
   private var line = IntArray(0)
@@ -36,12 +40,28 @@ class Backdrop(private val ui: View, private val video: () -> View?) {
   private var last = 0L
   var playing = true
 
-  fun tick() {
+  // before each frame: a panel that moved, scrolled or was resized is drawn again at once, so the
+  // picture inside it never lags behind; controls that just appeared get a fresh picture right away
+  fun follow() {
+    val shown = ui.isShown
+    val appeared = shown && !wasShown
+    wasShown = shown
+    if (!on || !shown) return
+    if (appeared) tick(true)
+    for (panel in panels) {
+      if (!panel.isShown) continue
+      panel.getLocationInWindow(spot)
+      val place = (spot[0].toLong() shl 32) or (spot[1].toLong() and 0xFFFFFFFFL)
+      if (places.put(panel, place) != place) panel.invalidate()
+    }
+  }
+
+  fun tick(force: Boolean = false) {
     val now = SystemClock.uptimeMillis()
     // a still picture does not need copying as often
-    if (now - last < if (playing || shader == null) 60 else 500) return
+    if (!force && now - last < if (playing || shader == null) 60 else 500) return
     last = now
-    if (on && !busy && ui.isShown && ui.alpha > 0f && ui.width > 0 && ui.height > 0) capture()
+    if (on && !busy && ui.isShown && (force || ui.alpha > 0f) && ui.width > 0 && ui.height > 0) capture()
   }
 
   private fun capture() {
@@ -82,14 +102,16 @@ class Backdrop(private val ui: View, private val video: () -> View?) {
         if (Build.VERSION.SDK_INT >= 33) filterMode = BitmapShader.FILTER_MODE_LINEAR
       }
     }
-    val canvas = Canvas(out)
+    // prepared off to the side: the bitmap on screen only ever receives the finished, blurred picture
+    val work = scratch?.takeIf { it.height == height } ?: Bitmap.createBitmap(WIDTH, height, Bitmap.Config.ARGB_8888).also { scratch = it }
+    val canvas = Canvas(work)
     canvas.drawColor(Color.BLACK)
     // colours are pushed up a little so the frosted picture stays lively
     canvas.drawBitmap(picture, null, place, Paint(Paint.FILTER_BITMAP_FLAG).apply {
       colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.5f) })
     })
     val radius = 2 + Math.round(amount * 6)
-    out.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, height)
+    work.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, height)
     repeat(3) {
       for (y in 0 until height) blur(y * WIDTH, 1, WIDTH, radius)
       for (x in 0 until WIDTH) blur(x, WIDTH, height, radius)

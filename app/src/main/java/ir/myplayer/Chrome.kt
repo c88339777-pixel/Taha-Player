@@ -184,6 +184,7 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
     root.addView(ui)
     backdrop.panels.addAll(listOf(back, tracks, quick, deck, unlock))
     applyGlass()
+    ui.viewTreeObserver.addOnPreDrawListener { backdrop.follow(); true }
     ui.post(pulse)
   }
 

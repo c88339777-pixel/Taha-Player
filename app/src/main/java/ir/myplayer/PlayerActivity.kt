@@ -202,7 +202,7 @@ class PlayerActivity : Activity() {
   }
 
   private val sleep = Runnable { player.pause() }
-  private val reloadSub = Runnable { loadSubtitle() }
+  private val reloadSub = Runnable { loadSubtitle(keepPaused = true) }
   private val abLoop = object : Runnable {
     override fun run() {
       if (pointB > pointA && pointA >= 0 && player.currentPosition >= pointB) player.seekTo(pointA)
@@ -377,7 +377,7 @@ class PlayerActivity : Activity() {
   private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
   private fun round(c: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(40).toFloat() }
   private fun time(ms: Long): String { val s = ms.coerceAtLeast(0) / 1000; return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
-  private fun poke() { ui.fadeIn(); if (!locked) { chrome.top.fadeIn(-dp(24).toFloat()); chrome.bottom.fadeIn(dp(24).toFloat()) }; handler.removeCallbacks(hide); handler.postDelayed(hide, 4000) }
+  private fun poke() { if (isInPictureInPictureMode) return; ui.fadeIn(); if (!locked) { chrome.top.fadeIn(-dp(24).toFloat()); chrome.bottom.fadeIn(dp(24).toFloat()) }; handler.removeCallbacks(hide); handler.postDelayed(hide, 4000) }
   private fun toast(s: String, big: Boolean = false) {
     osd.text = s; osd.textSize = if (big) 40f else 20f
     osd.background = if (big) null else round(0xBB000000.toInt())
@@ -595,17 +595,20 @@ class PlayerActivity : Activity() {
 
   override fun onActivityResult(c: Int, r: Int, data: Intent?) {
     val u = data?.data ?: return
-    val name = contentResolver.query(u, null, null, null, null)?.use {
-      it.moveToFirst(); it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) } ?: ""
-    val bytes = contentResolver.openInputStream(u)?.use { it.readBytes() } ?: return
-    val utf16 = bytes.size >= 2 && ((bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) || (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()))
-    var text = String(bytes, if (utf16) Charsets.UTF_16 else Charsets.UTF_8)
-    if (!utf16 && text.contains('\uFFFD')) text = String(bytes, Charset.forName("windows-1256"))
-    text = text.removePrefix("\uFEFF")
-    extText = text
-    extMime = mime(name)
-    delayMs = 0
-    loadSubtitle()
+    // a file that cannot be read must not close the player
+    runCatching {
+      val name = contentResolver.query(u, null, null, null, null)?.use {
+        it.moveToFirst(); it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) } ?: ""
+      val bytes = contentResolver.openInputStream(u)?.use { it.readBytes() } ?: return@runCatching
+      val utf16 = bytes.size >= 2 && ((bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) || (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()))
+      var text = String(bytes, if (utf16) Charsets.UTF_16 else Charsets.UTF_8)
+      if (!utf16 && text.contains('\uFFFD')) text = String(bytes, Charset.forName("windows-1256"))
+      text = text.removePrefix("\uFEFF")
+      extText = text
+      extMime = mime(name)
+      delayMs = 0
+      loadSubtitle()
+    }.onFailure { toast(tr("ناموفق", "Failed")) }
   }
 
   private fun mime(n: String) = if (n.endsWith(".vtt", true)) MimeTypes.TEXT_VTT else if (n.endsWith(".ass", true) || n.endsWith(".ssa", true)) MimeTypes.TEXT_SSA else MimeTypes.APPLICATION_SUBRIP
@@ -621,7 +624,7 @@ class PlayerActivity : Activity() {
     }
   }
 
-  private fun loadSubtitle() {
+  private fun loadSubtitle(keepPaused: Boolean = false) {
     val source = extText ?: return
     val id = currentKey.hashCode()
     File(filesDir, "sub_$id").writeText(source)
@@ -630,6 +633,7 @@ class PlayerActivity : Activity() {
     val sub = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file)).setId("ext").setMimeType(extMime).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
     val i = player.currentMediaItemIndex
     val pos = player.currentPosition
+    val wasPlaying = player.playWhenReady
     val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }.toMutableList()
     items[i] = items[i].buildUpon().setSubtitleConfigurations(listOf(sub)).build()
     pickExternal = true
@@ -639,7 +643,7 @@ class PlayerActivity : Activity() {
     player.setMediaItems(items, i, pos)
     player.prepare()
     player.seekTo(i, pos)
-    player.play()
+    player.playWhenReady = !keepPaused || wasPlaying
   }
 
   private fun saveView() {
@@ -936,7 +940,8 @@ class PlayerActivity : Activity() {
     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val v = view.videoSurfaceView
     if (v is SurfaceView && v.holder.surface.isValid)
-      PixelCopy.request(v, bitmap, { done(if (it == PixelCopy.SUCCESS) bitmap else null) }, handler)
+      // throws while the surface has no picture yet
+      runCatching { PixelCopy.request(v, bitmap, { done(if (it == PixelCopy.SUCCESS) bitmap else null) }, handler) }.onFailure { done(null) }
     else done(null)
   }
 
