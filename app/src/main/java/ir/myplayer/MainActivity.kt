@@ -42,11 +42,11 @@ class FolderIcon(private val accent: Int, private val count: Int, private val fa
 
 class MainActivity : Activity() {
   private val prefs by lazy { getSharedPreferences("p", 0) }
-  private val themes = intArrayOf(R.style.Dark, R.style.Black, R.style.Light, R.style.Purple, R.style.Phone)
   private var all = listOf<Video>()
   private var folder: String? = null
   private var query = ""
-  private lateinit var shown: Skin
+  private var shown = ""
+  private lateinit var plus: ImageView
   private lateinit var grid: GridView
   private lateinit var title: TextView
   private lateinit var resume: TextView
@@ -59,20 +59,9 @@ class MainActivity : Activity() {
   private fun text(s: String, sp: Float) = TextView(this).apply { text = s; textSize = sp }
 
   override fun onCreate(b: Bundle?) {
-    loadSkin()
-    shown = skin
-    val theme = prefs.getInt("theme", 0)
-    setTheme(themes[theme])
+    applyLook()
+    shown = lookKey()
     super.onCreate(b)
-    actionBar?.hide()
-    if (theme == 0) {
-      // the dark theme leans toward the player color
-      val back = mix(0xFF11151C.toInt(), ACCENT, 0.07f)
-      window.setBackgroundDrawable(ColorDrawable(back))
-      window.statusBarColor = back
-      window.navigationBarColor = back
-    }
-    window.decorView.layoutDirection = if (isFa) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
     folder = b?.getString("folder")
 
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -88,9 +77,9 @@ class MainActivity : Activity() {
     }
     // folders and files each remember their own layout
     icon(Icon.GRID, tr("نما", "View")) { val key = if (folder == null) "folderGrid" else "grid"; prefs.edit().putBoolean(key, !prefs.getBoolean(key, folder != null)).apply(); show() }
-    icon(Icon.PALETTE, tr("تم", "Theme")) {
-      AlertDialog.Builder(this).setSingleChoiceItems(arrayOf(tr("تیره", "Dark"), tr("مشکی", "Black"), tr("روشن", "Light"), tr("بنفش", "Purple"), tr("گوشی", "System")), theme) { d, w ->
-        prefs.edit().putInt("theme", w).apply(); d.dismiss(); recreate() }.show()
+    icon(Icon.TUNE, tr("تنظیمات", "Settings")) {
+      startActivity(Intent(this, SettingsActivity::class.java))
+      @Suppress("DEPRECATION") overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
     search.addTextChangedListener(object : TextWatcher {
       override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -98,30 +87,9 @@ class MainActivity : Activity() {
       override fun afterTextChanged(s: Editable?) { query = s.toString(); show() }
     })
 
-    val chips = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), dp(10)) }
-    var row = LinearLayout(this)
-    fun chip(d: String, s: String, f: () -> Unit) {
-      if (chips.childCount == 0 || row.childCount == 3) { row = LinearLayout(this); chips.addView(row, LinearLayout.LayoutParams(-1, -2)) }
-      row.addView(text(s, 13f).apply {
-      maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-      background = round((ACCENT and 0xFFFFFF) or (0x1F shl 24), 16).apply { setStroke(0, 0) }
-      setPadding(dp(8), dp(10), dp(8), dp(10)); gravity = Gravity.CENTER; compoundDrawablePadding = dp(4)
-      val mark = Icon(d).tint(ACCENT).apply { setBounds(0, 0, dp(20), dp(20)) }
-      setCompoundDrawables(null, mark, null, null)
-      setOnClickListener { f() }
-    }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
-    }
-    chip(Icon.OPEN, tr("انتخاب فایل", "Open file")) { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) }
-    chip(Icon.LINK, tr("پخش لینک", "Play a link")) { openLink() }
-    chip(Icon.SORT, tr("مرتب‌سازی", "Sort")) { prefs.edit().putBoolean("byName", !prefs.getBoolean("byName", false)).apply(); show() }
-    chip(Icon.PALETTE, tr("رنگ پلیر", "Player color")) { pickSkin { recreate() } }
-    chip(Icon.TUNE, tr("تنظیمات", "Settings")) { settings() }
-    chip(Icon.GLOBE, if (isFa) "English" else "فارسی") { prefs.edit().putString("lang", if (isFa) "en" else "fa").apply(); recreate() }
-
     grid = GridView(this).apply { verticalSpacing = dp(6); horizontalSpacing = dp(10); setPadding(dp(16), 0, dp(16), dp(96)); clipToPadding = false }
     root.addView(top)
     root.addView(search)
-    root.addView(chips)
     root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
     // the floating button that picks up the last video where it was left
     resume = text(tr("ادامه", "Resume"), 16f).apply {
@@ -134,7 +102,20 @@ class MainActivity : Activity() {
     }
     val screen = FrameLayout(this)
     screen.addView(root, FrameLayout.LayoutParams(-1, -1))
-    screen.addView(resume, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { marginEnd = dp(20); bottomMargin = dp(24) })
+    // opening a file or a link stays one tap away, next to Resume
+    plus = ImageView(this).apply {
+      setImageDrawable(Icon("M 12 5 L 12 19 M 5 12 L 19 12").tint(ACCENT)); setPadding(dp(15), dp(15), dp(15), dp(15)); elevation = dp(6).toFloat()
+      background = round(mix(0xFF1B212B.toInt(), ACCENT, .18f), 20); contentDescription = tr("باز کردن", "Open")
+      setOnClickListener {
+        AlertDialog.Builder(this@MainActivity).setItems(arrayOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link"))) { _, w ->
+          if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) else openLink()
+        }.show()
+      }
+    }
+    val buttons = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+    buttons.addView(plus, dp(54), dp(54))
+    buttons.addView(resume, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+    screen.addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { marginEnd = dp(20); bottomMargin = dp(24) })
     setContentView(screen)
     if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(perm), 1)
   }
@@ -147,7 +128,7 @@ class MainActivity : Activity() {
     super.onResume()
     // the color may have been changed from inside the player
     loadSkin()
-    if (shown != skin) { recreate(); return }
+    if (shown != lookKey()) { recreate(); return }
     show(); refreshList()
   }
   override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { refreshList() }
@@ -169,16 +150,66 @@ class MainActivity : Activity() {
     return out
   }
 
+  // thumbnails are kept on disk, so the next start does not decode every film again
+  private fun load(v: Video): Bitmap? {
+    val file = java.io.File(java.io.File(cacheDir, "thumbs").apply { mkdirs() }, "${v.uri.lastPathSegment}_${v.size}.jpg")
+    if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { return it }
+    val bmp = runCatching { contentResolver.loadThumbnail(v.uri, Size(320, 200), null) }.getOrNull() ?: return null
+    runCatching { file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
+    return bmp
+  }
+
   private fun thumb(img: ImageView, v: Video) {
-    img.scaleType = ImageView.ScaleType.CENTER_CROP
-    img.background = round(0xFF46525F.toInt(), 14)
-    img.clipToOutline = true
     img.tag = v.uri
     val hit = cache.get(v.uri)
-    if (hit != null) img.setImageBitmap(hit) else pool.execute {
-      val bmp = runCatching { contentResolver.loadThumbnail(v.uri, Size(320, 200), null) }.getOrNull() ?: return@execute
+    img.setImageBitmap(hit)
+    if (hit == null) pool.execute {
+      // the row may already show another film by now
+      if (img.tag != v.uri) return@execute
+      val bmp = load(v) ?: return@execute
       cache.put(v.uri, bmp)
       runOnUiThread { if (img.tag == v.uri) img.setImageBitmap(bmp) }
+    }
+  }
+
+  // the views of one row, built once and filled again while scrolling
+  private inner class Cell(isGrid: Boolean, inside: Boolean) {
+    val centered = isGrid && !inside
+    val align = if (centered) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START
+    val row = LinearLayout(this@MainActivity).apply {
+      orientation = if (isGrid) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+      gravity = if (isGrid) Gravity.CENTER_HORIZONTAL else Gravity.CENTER_VERTICAL
+      setPadding(dp(10), dp(10), dp(10), dp(10))
+      // folders sit on the page itself, videos on cards
+      if (inside) background = round(0x1A808C99, 16)
+      tag = this@Cell
+    }
+    val img = ImageView(this@MainActivity)
+    val dot = View(this@MainActivity).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE); setStroke(dp(2), ACCENT) } }
+    val name = text("", 16f).apply { textAlignment = align; maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
+    val plain = name.textColors
+    val info = text("", 13f).apply { alpha = .75f; textAlignment = align }
+    val bar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal)
+    init {
+      val pic = FrameLayout(this@MainActivity)
+      if (inside) {
+        img.scaleType = ImageView.ScaleType.CENTER_CROP
+        img.background = round(0xFF46525F.toInt(), 14)
+        img.clipToOutline = true
+        pic.addView(img, FrameLayout.LayoutParams(-1, -1))
+        pic.layoutParams = LinearLayout.LayoutParams(if (isGrid) -1 else dp(112), dp(if (isGrid) 100 else 66))
+      } else {
+        img.scaleType = ImageView.ScaleType.FIT_XY
+        pic.addView(img, FrameLayout.LayoutParams(dp(64), dp(52), Gravity.CENTER))
+        pic.addView(dot, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP or Gravity.END))
+        pic.layoutParams = LinearLayout.LayoutParams(if (isGrid) -1 else dp(76), dp(64))
+      }
+      val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPaddingRelative(dp(14), dp(4), 0, 0); if (centered) gravity = Gravity.CENTER_HORIZONTAL }
+      col.addView(name)
+      col.addView(info)
+      col.addView(bar, -1, dp(6))
+      row.addView(pic)
+      row.addView(col, LinearLayout.LayoutParams(-1, -2))
     }
   }
 
@@ -190,6 +221,7 @@ class MainActivity : Activity() {
     title.text = inside ?: "Xylen Player"
     val cont = all.firstOrNull { it.uri.toString() == last }
     resume.visibility = if (inside == null && query.isEmpty() && cont != null) View.VISIBLE else View.GONE
+    plus.visibility = if (inside == null && query.isEmpty()) View.VISIBLE else View.GONE
     var files = all.filter { it.folder == inside && it.name.contains(query, true) }
     if (byName) files = files.sortedBy { it.name.lowercase() }
     val groups = all.groupBy { it.folder }
@@ -204,98 +236,45 @@ class MainActivity : Activity() {
       override fun getItem(i: Int) = i
       override fun getItemId(i: Int) = i.toLong()
       override fun getView(i: Int, old: View?, g: ViewGroup): View {
-        val row = LinearLayout(this@MainActivity).apply {
-          orientation = if (isGrid) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-          gravity = if (isGrid) Gravity.CENTER_HORIZONTAL else Gravity.CENTER_VERTICAL
-          setPadding(dp(10), dp(10), dp(10), dp(10))
-          // folders sit on the page itself, videos on cards
-          if (inside != null) background = round(0x1A808C99, 16)
-        }
-        val pic = FrameLayout(this@MainActivity)
-        val img = ImageView(this@MainActivity)
-        val name: String
-        val info: String
+        val c = old?.tag as? Cell ?: Cell(isGrid, inside != null)
+        val highlight: Boolean
         var progress: Int? = null
-        var highlight = false
         if (inside == null) {
-          name = names[i]
-          val vids = groups.getValue(name)
-          info = "${vids.size} " + tr("ویدیو", if (vids.size == 1) "video" else "videos")
+          val folderName = names[i]
+          val vids = groups.getValue(folderName)
+          c.name.text = folderName
+          c.info.text = "${vids.size} " + tr("ویدیو", if (vids.size == 1) "video" else "videos")
           highlight = vids.any { it.uri.toString() == last }
-          img.setImageDrawable(FolderIcon(ACCENT, vids.size, title.typeface))
-          img.scaleType = ImageView.ScaleType.FIT_XY
-          pic.addView(img, FrameLayout.LayoutParams(dp(64), dp(52), Gravity.CENTER))
-          val fresh = vids.count { it.added > recent && !prefs.contains(it.uri.toString()) }
-          if (fresh > 0) pic.addView(View(this@MainActivity).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE); setStroke(dp(2), ACCENT) }
-          }, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP or Gravity.END))
-          pic.layoutParams = LinearLayout.LayoutParams(if (isGrid) -1 else dp(76), dp(64))
+          c.img.setImageDrawable(FolderIcon(ACCENT, vids.size, title.typeface))
+          c.dot.visibility = if (vids.any { it.added > recent && !prefs.contains(it.uri.toString()) }) View.VISIBLE else View.GONE
         } else {
           val v = files[i]
-          name = v.name
+          c.name.text = v.name
           val s = v.dur / 1000
-          info = "%d:%02d  •  %d MB".format(s / 60, s % 60, v.size / 1048576)
+          c.info.text = "%d:%02d  •  %d MB".format(s / 60, s % 60, v.size / 1048576)
           highlight = v.uri.toString() == last
           val pos = prefs.getLong(v.uri.toString(), 0)
           if (pos > 0 && v.dur > 0) progress = (pos * 100 / v.dur).toInt()
-          thumb(img, v)
-          pic.addView(img, FrameLayout.LayoutParams(-1, -1))
-          pic.layoutParams = LinearLayout.LayoutParams(if (isGrid) -1 else dp(112), dp(if (isGrid) 100 else 66))
+          thumb(c.img, v)
         }
-        val centered = isGrid && inside == null
-        val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPaddingRelative(dp(14), dp(4), 0, 0); if (centered) gravity = Gravity.CENTER_HORIZONTAL }
-        col.addView(text(name, 16f).apply { textAlignment = if (centered) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START; maxLines = 2; ellipsize = TextUtils.TruncateAt.END; if (highlight) setTextColor(ACCENT) })
-        col.addView(text(info, 13f).apply { alpha = .75f; textAlignment = if (centered) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START })
-        progress?.let { p ->
-          col.addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { this.progress = p }, -1, dp(6))
-        }
-        row.addView(pic)
-        row.addView(col, LinearLayout.LayoutParams(-1, -2))
-        return row
+        if (highlight) c.name.setTextColor(ACCENT) else c.name.setTextColor(c.plain)
+        c.bar.visibility = if (progress == null) View.GONE else View.VISIBLE
+        c.bar.progress = progress ?: 0
+        return c.row
       }
     }
     state?.let { grid.onRestoreInstanceState(it) }
     grid.setOnItemClickListener { _, _, i, _ ->
-      if (inside == null) { folder = names[i]; query = ""; show(); grid.setSelection(0); enter() }
+      if (inside == null) { folder = names[i]; query = ""; show(); grid.setSelection(0); enter(1) }
       else play(ArrayList(files.map { it.uri }), i)
     }
   }
 
-  private fun enter() {
-    grid.visibility = View.INVISIBLE; grid.alpha = 0f; grid.translationY = dp(16).toFloat(); grid.visibility = View.VISIBLE
-    grid.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
-  }
-
-  private fun settings() {
-    val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(12), dp(24), dp(8)) }
-    val on = Switch(this).apply {
-      text = tr("لیکویید گلس", "Liquid glass"); textSize = 17f; isChecked = prefs.getBoolean("glass", false)
-      thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT); setPadding(0, dp(10), 0, dp(10))
-      setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("glass", c).apply() }
-    }
-    val start = prefs.getInt("glassAmount", 70)
-    val value = text("", 14f)
-    fun paint(n: Int) { value.text = tr("میزان شیشه‌ای بودن", "Glass strength") + "  " + n + "٪" }
-    paint(start)
-    val bar = SeekBar(this).apply {
-      max = 100; progress = start
-      progressTintList = android.content.res.ColorStateList.valueOf(ACCENT); thumbTintList = progressTintList
-      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { paint(p); if (user) prefs.edit().putInt("glassAmount", p).apply() }
-        override fun onStartTrackingTouch(s: SeekBar) {}
-        override fun onStopTrackingTouch(s: SeekBar) {}
-      })
-    }
-    val saver = Switch(this).apply {
-      text = tr("صرفه‌جویی حداکثری باتری", "Maximum battery saver"); textSize = 17f; isChecked = prefs.getBoolean("powerMax", false)
-      thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT); setPadding(0, dp(10), 0, 0)
-      setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("powerMax", c).apply() }
-    }
-    box.addView(saver, -1, -2)
-    box.addView(text(tr("صفحه روی ۶۰ هرتز می‌ماند و گلس خاموش می‌شود", "Holds the screen at 60 Hz and turns glass off"), 12f).apply { alpha = .6f })
-    box.addView(on, -1, -2); box.addView(value); box.addView(bar, -1, dp(40))
-    box.addView(text(tr("روی دکمه‌ها و پنل‌های صفحه‌ی پخش اعمال می‌شود", "Applies to the buttons and panels of the player"), 12f).apply { alpha = .6f })
-    AlertDialog.Builder(this).setTitle(tr("تنظیمات", "Settings")).setView(box).setPositiveButton(android.R.string.ok, null).show()
+  // a folder slides in from the side it was opened toward, and back the other way
+  private fun enter(way: Int) {
+    grid.animate().cancel()
+    grid.alpha = 0f; grid.translationX = way * (if (isFa) -1 else 1) * dp(48).toFloat()
+    grid.animate().alpha(1f).translationX(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator(2f))
   }
 
   // a direct address of a video or stream (mp4, mkv, m3u8, rtsp ...)
@@ -326,5 +305,5 @@ class MainActivity : Activity() {
     play(arrayListOf(u), 0)
   }
   override fun onDestroy() { super.onDestroy(); pool.shutdownNow() }
-  @Deprecated("back") override fun onBackPressed() { if (folder != null) { folder = null; show(); enter() } else super.onBackPressed() }
+  @Deprecated("back") override fun onBackPressed() { if (folder != null) { folder = null; show(); enter(-1) } else super.onBackPressed() }
 }

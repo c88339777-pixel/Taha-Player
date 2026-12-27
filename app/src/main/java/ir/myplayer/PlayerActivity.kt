@@ -276,6 +276,7 @@ class PlayerActivity : Activity() {
       override fun onTracksChanged(t: Tracks) {
         val video = t.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
         if (video.isNotEmpty() && video.none { it.isSelected }) showProblem(tr("هیچ دیکودری تصویر این فیلم را پخش نمی‌کند", "No decoder can play this picture"))
+        restoreTracks(t)
         if (!pickExternal) return
         val g = t.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id?.endsWith("ext") == true } ?: return
         pickExternal = false
@@ -756,16 +757,47 @@ class PlayerActivity : Activity() {
       val f = g.getTrackFormat(i)
       n++
       val title = listOfNotNull(f.label, f.language).joinToString(" - ").ifEmpty { "$n" }
+      val order = n - 1
       panel.radio(title, g.isTrackSelected(i)) {
+        keepTrack(type == C.TRACK_TYPE_AUDIO, order)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
           .setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
         view.postDelayed({ again() }, 200)
       }
     }
     panel.radio(tr("خاموش", "Disable"), player.trackSelectionParameters.disabledTrackTypes.contains(type)) {
+      keepTrack(type == C.TRACK_TYPE_AUDIO, -1)
       player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, true).build()
       view.postDelayed({ again() }, 200)
     }
+  }
+
+  private fun keepTrack(audio: Boolean, n: Int) {
+    val key = player.currentMediaItem?.mediaId ?: return
+    prefs.edit().putInt((if (audio) "ta_" else "ts_") + key, n).apply()
+  }
+
+  private var restored = ""
+  // put back the audio and subtitle chosen last time for this film
+  private fun restoreTracks(t: Tracks) {
+    val key = player.currentMediaItem?.mediaId ?: return
+    val mark = "$key@${System.identityHashCode(player)}"
+    if (restored == mark || t.groups.isEmpty()) return
+    restored = mark
+    if (!prefs.getBoolean("keepTracks", true)) return
+    val p = player.trackSelectionParameters.buildUpon()
+    for (type in intArrayOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_TEXT)) {
+      val saved = prefs.getInt((if (type == C.TRACK_TYPE_AUDIO) "ta_" else "ts_") + key, -2)
+      // a subtitle file the user has just added wins over the remembered one
+      if (saved == -2 || (type == C.TRACK_TYPE_TEXT && pickExternal)) continue
+      if (saved < 0) { p.setTrackTypeDisabled(type, true); continue }
+      var n = saved
+      for (g in t.groups.filter { it.type == type }) {
+        if (n < g.length) { p.setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, n)); break }
+        n -= g.length
+      }
+    }
+    player.trackSelectionParameters = p.build()
   }
 
   private fun audioPanel() {

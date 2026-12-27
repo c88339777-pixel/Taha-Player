@@ -1,7 +1,7 @@
 name: ui test
 on:
   push:
-    branches: [claude/ui5, claude/glass-fix]
+    branches: [claude/ui5, claude/glass-fix, claude/settings]
 jobs:
   emulator:
     runs-on: ubuntu-latest

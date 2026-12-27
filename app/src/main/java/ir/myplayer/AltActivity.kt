@@ -145,6 +145,7 @@ class AltActivity : Activity() {
     when (event) {
       Event.PLAYING -> {
         playing(true)
+        if (restored != currentKey) { restored = currentKey; val key = currentKey; handler.postDelayed({ restoreTracks(key) }, 700) }
         e.scale(mode, ratio())
         applyPicture()
         orient()
@@ -229,6 +230,7 @@ class AltActivity : Activity() {
         delayMs = prefs.getLong("sd_$key", 0)
       }
     }
+    restored = ""
     runCatching { e.open(uri, pos) }.onFailure { return fail(it.message) }
     loadSubtitle()
     applyZoom(zoom)
@@ -527,9 +529,23 @@ class AltActivity : Activity() {
   private fun tracks(audio: Boolean, again: () -> Unit) {
     val e = engine ?: return
     val list = e.tracks(audio)
-    fun pick(id: Int) { e.select(audio, id); handler.postDelayed({ again() }, 250) }
+    fun pick(id: Int) {
+      prefs.edit().putInt((if (audio) "ta_" else "ts_") + currentKey, list.indexOfFirst { it.id == id }).apply()
+      e.select(audio, id); handler.postDelayed({ again() }, 250) }
     list.forEach { t -> panel.radio(t.name, t.selected) { pick(t.id) } }
     panel.radio(tr("خاموش", "Disable"), list.none { it.selected }) { pick(-1) }
+  }
+
+  private var restored = ""
+  // put back the audio and subtitle chosen last time for this film
+  private fun restoreTracks(key: String) {
+    val e = engine ?: return
+    if (isFinishing || key != currentKey || !prefs.getBoolean("keepTracks", true)) return
+    for (audio in booleanArrayOf(true, false)) {
+      val saved = prefs.getInt((if (audio) "ta_" else "ts_") + key, -2)
+      if (saved == -2) continue
+      if (saved < 0) e.select(audio, -1) else e.tracks(audio).getOrNull(saved)?.let { e.select(audio, it.id) }
+    }
   }
 
   private fun audioPanel() {

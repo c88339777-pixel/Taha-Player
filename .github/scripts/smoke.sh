@@ -77,7 +77,12 @@ for skin in 1 2; do
   adb shell am start -W -n ir.myplayer/.MainActivity
   sleep 6
   shot library$skin
-  adb shell input tap 540 600; sleep 2
+  adb shell input tap 84 228; sleep 3
+  shot settings$skin
+  adb shell input swipe 540 1900 540 300 300; sleep 2
+  shot settingsmore$skin
+  adb shell input keyevent 4; sleep 2
+  adb shell input tap 540 420; sleep 2
   shot folder$skin
   adb shell am force-stop ir.myplayer
   adb shell am start -W -n ir.myplayer/.PlayerActivity -d file:///sdcard/Movies/test.mkv
