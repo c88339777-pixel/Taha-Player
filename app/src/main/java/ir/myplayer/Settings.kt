@@ -1,7 +1,6 @@
 package ir.myplayer
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -41,7 +40,6 @@ class SettingsActivity : Activity() {
   private lateinit var scroll: ScrollView
   private lateinit var card: LinearLayout
 
-  private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
   private fun text(s: String, sp: Float) = TextView(this).apply { text = s; textSize = sp; textAlignment = View.TEXT_ALIGNMENT_VIEW_START }
 
   override fun onCreate(b: Bundle?) {
@@ -105,8 +103,7 @@ class SettingsActivity : Activity() {
   private fun choice(title: String, names: List<String>, current: () -> Int, set: (Int) -> Unit) {
     var sub: TextView? = null
     sub = row(title, names[current().coerceIn(0, names.lastIndex)], null) {
-      AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(names.toTypedArray(), current()) { d, i ->
-        d.dismiss(); set(i); sub?.text = names[i] }.show()
+      options(title, names, checked = current()) { i -> set(i); sub?.text = names[i] }
     }
   }
 

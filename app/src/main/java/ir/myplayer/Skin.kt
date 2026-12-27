@@ -1,6 +1,6 @@
 package ir.myplayer
 
-import android.app.AlertDialog
+import android.app.Activity
 import android.content.Context
 
 // player color themes: accent for controls, base for the tint of bars and panels (RGB only)
@@ -29,10 +29,8 @@ fun Context.loadSkin() {
   skin = SKINS[getSharedPreferences("p", 0).getInt("skin", 0).coerceIn(0, SKINS.lastIndex)]
 }
 
-fun Context.pickSkin(done: () -> Unit) {
-  val prefs = getSharedPreferences("p", 0)
-  AlertDialog.Builder(this).setTitle(tr("رنگ پلیر", "Player color"))
-    .setSingleChoiceItems(SKINS.map { tr(it.fa, it.en) }.toTypedArray(), SKINS.indexOf(skin)) { dialog, i ->
-      prefs.edit().putInt("skin", i).apply(); dialog.dismiss(); done()
-    }.show()
+fun Activity.pickSkin(done: () -> Unit) {
+  options(tr("رنگ پلیر", "Player color"), SKINS.map { tr(it.fa, it.en) }, checked = SKINS.indexOf(skin)) { i ->
+    getSharedPreferences("p", 0).edit().putInt("skin", i).apply(); done()
+  }
 }

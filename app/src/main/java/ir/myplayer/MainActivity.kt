@@ -54,7 +54,6 @@ class MainActivity : Activity() {
   private val pool = Executors.newFixedThreadPool(2)
   private val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
 
-  private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
   private fun round(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
   private fun text(s: String, sp: Float) = TextView(this).apply { text = s; textSize = sp }
 
@@ -68,12 +67,20 @@ class MainActivity : Activity() {
     val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(14), dp(8), dp(12)) }
     title = text("", 26f).apply { setTypeface(null, Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     top.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-    val search = EditText(this).apply { hint = tr("جست‌وجو", "Search"); isSingleLine = true; visibility = View.GONE }
+    val search = field("", tr("نام فیلم…", "Name of a video…")).apply { background = null; setPadding(dp(12), dp(12), dp(12), dp(12)) }
+    val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; setPaddingRelative(dp(16), 0, dp(4), 0)
+      background = round((ACCENT and 0xFFFFFF) or (0x1F shl 24), 24) }
+    bar.addView(ImageView(this).apply { setImageDrawable(Icon(Icon.SEARCH).tint(ACCENT)) }, dp(20), dp(20))
+    bar.addView(search, LinearLayout.LayoutParams(0, -2, 1f))
+    bar.addView(ImageView(this).apply { setImageDrawable(Icon("M 7 7 L 17 17 M 17 7 L 7 17").tint(ACCENT)); setPadding(dp(14), dp(14), dp(14), dp(14))
+      contentDescription = tr("بستن", "Close"); setOnClickListener { search.setText(""); bar.visibility = View.GONE
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(search.windowToken, 0) } }, dp(48), dp(48))
     fun icon(s: String, label: String, f: () -> Unit) = top.addView(ImageView(this).apply {
       setImageDrawable(Icon(s).tint(ACCENT)); setPadding(dp(12), dp(12), dp(12), dp(12)); contentDescription = label; setOnClickListener { f() } }, dp(48), dp(48))
     icon(Icon.SEARCH, tr("جست‌وجو", "Search")) {
-      if (search.visibility == View.GONE) { search.visibility = View.VISIBLE; search.requestFocus() }
-      else { search.setText(""); search.visibility = View.GONE }
+      if (bar.visibility == View.GONE) { bar.visibility = View.VISIBLE; search.requestFocus()
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(search, 0) }
+      else { search.setText(""); bar.visibility = View.GONE }
     }
     // folders and files each remember their own layout
     icon(Icon.GRID, tr("نما", "View")) { val key = if (folder == null && query.isEmpty()) "folderGrid" else "grid"; prefs.edit().putBoolean(key, !prefs.getBoolean(key, folder != null)).apply(); show() }
@@ -89,7 +96,7 @@ class MainActivity : Activity() {
 
     grid = GridView(this).apply { verticalSpacing = dp(6); horizontalSpacing = dp(10); setPadding(dp(16), 0, dp(16), dp(96)); clipToPadding = false }
     root.addView(top)
-    root.addView(search)
+    root.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(10)) })
     root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
     // the floating button that picks up the last video where it was left
     resume = text(tr("ادامه", "Resume"), 16f).apply {
@@ -107,9 +114,9 @@ class MainActivity : Activity() {
       setImageDrawable(Icon("M 12 5 L 12 19 M 5 12 L 19 12").tint(ACCENT)); setPadding(dp(15), dp(15), dp(15), dp(15)); elevation = dp(6).toFloat()
       background = round(mix(0xFF1B212B.toInt(), ACCENT, .18f), 20); contentDescription = tr("باز کردن", "Open")
       setOnClickListener {
-        AlertDialog.Builder(this@MainActivity).setItems(arrayOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link"))) { _, w ->
+        options(tr("باز کردن", "Open"), listOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link")), listOf(Icon.OPEN, Icon.LINK)) { w ->
           if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) else openLink()
-        }.show()
+        }
       }
     }
     val buttons = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
@@ -282,7 +289,9 @@ class MainActivity : Activity() {
   }
 
   private fun menu(v: Video) {
-    AlertDialog.Builder(this).setTitle(v.name).setItems(arrayOf(tr("اشتراک‌گذاری", "Share"), tr("تغییر نام", "Rename"), tr("مشخصات", "Details"), tr("حذف", "Delete"))) { _, w ->
+    options(v.name, listOf(tr("اشتراک‌گذاری", "Share"), tr("تغییر نام", "Rename"), tr("مشخصات", "Details"), tr("حذف", "Delete")), listOf(
+      "M 12 15 L 12 4 M 8 8 L 12 4 L 16 8 M 5 13 L 5 20 L 19 20 L 19 13", "M 4 20 L 8 19 L 19 8 L 16 5 L 5 16 Z",
+      "M 12 11 L 12 17 M 12 7 L 12 8 M 4 4 L 20 4 L 20 20 L 4 20 Z", "M 5 7 L 19 7 M 9 7 L 9 4 L 15 4 L 15 7 M 7 7 L 8 20 L 16 20 L 17 7")) { w ->
       when (w) {
         0 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/*").putExtra(Intent.EXTRA_STREAM, v.uri)
           .apply { clipData = ClipData.newRawUri(v.name, v.uri) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
@@ -290,7 +299,7 @@ class MainActivity : Activity() {
         2 -> details(v)
         else -> delete(v)
       }
-    }.show()
+    }
   }
 
   private fun details(v: Video) {
@@ -298,11 +307,15 @@ class MainActivity : Activity() {
     runCatching { contentResolver.query(v.uri, arrayOf("_data", "width", "height"), null, null, null)?.use {
       if (it.moveToFirst()) { path = it.getString(0) ?: ""; width = it.getInt(1); height = it.getInt(2) } } }
     val s = v.dur / 1000
-    AlertDialog.Builder(this).setTitle(tr("مشخصات", "Details")).setMessage(listOf(v.name,
+    val lines = listOf(v.name,
       tr("مدت", "Length") + ": %d:%02d".format(s / 60, s % 60),
       tr("حجم", "Size") + ": %.1f MB".format(v.size / 1048576.0),
       tr("ابعاد", "Resolution") + ": $width×$height",
-      tr("مسیر", "Path") + ": \u200E$path").joinToString("\n")).setPositiveButton(android.R.string.ok, null).show()
+      tr("مسیر", "Path") + ": \u200E$path").joinToString("\n\n")
+    sheet(tr("مشخصات", "Details")) { box, d ->
+      box.addView(label(lines, 14f).apply { setPadding(dp(16), 0, dp(16), 0); setTextIsSelectable(true) })
+      actions(box, d, tr("بستن", "Close") to {})
+    }
   }
 
   // the system asks the user before another app's file is changed
@@ -315,8 +328,10 @@ class MainActivity : Activity() {
       ask(MediaStore.createDeleteRequest(contentResolver, listOf(v.uri)).intentSender) { refreshList() }
       return
     }
-    AlertDialog.Builder(this).setMessage(tr("این فیلم حذف شود؟", "Delete this video?") + "\n" + v.name)
-      .setPositiveButton(tr("حذف", "Delete")) { _, _ -> delete29(v) }.setNegativeButton(android.R.string.cancel, null).show()
+    sheet(tr("این فیلم حذف شود؟", "Delete this video?")) { box, d ->
+      box.addView(label(v.name, 14f).apply { setPadding(dp(16), 0, dp(16), 0) })
+      actions(box, d, tr("حذف", "Delete") to { delete29(v) }, tr("انصراف", "Cancel") to {})
+    }
   }
 
   private fun delete29(v: Video) {
@@ -329,11 +344,10 @@ class MainActivity : Activity() {
   private fun rename(v: Video) {
     val dot = v.name.lastIndexOf('.')
     val end = if (dot > 0) v.name.substring(dot) else ""
-    val input = EditText(this).apply { setText(v.name.removeSuffix(end)); isSingleLine = true; selectAll() }
-    AlertDialog.Builder(this).setTitle(tr("تغییر نام", "Rename")).setView(input)
-      .setPositiveButton(android.R.string.ok) { _, _ ->
+    val input = field(v.name.removeSuffix(end))
+    fun save() {
         val name = input.text.toString().trim()
-        if (name.isEmpty() || name.contains('/') || name + end == v.name) return@setPositiveButton
+        if (name.isEmpty() || name.contains('/') || name + end == v.name) return
         fun apply() {
           try {
             val values = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name + end) }
@@ -343,27 +357,31 @@ class MainActivity : Activity() {
           }
         }
         if (Build.VERSION.SDK_INT >= 30) ask(MediaStore.createWriteRequest(contentResolver, listOf(v.uri)).intentSender) { apply() } else apply()
-      }
-      .setNegativeButton(android.R.string.cancel, null).show()
+    }
+    sheet(tr("تغییر نام", "Rename")) { box, d ->
+      box.addView(input, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), 0) })
+      actions(box, d, tr("ذخیره", "Save") to { save() }, tr("انصراف", "Cancel") to {})
+    }
   }
 
   // a direct address of a video or stream (mp4, mkv, m3u8, rtsp ...)
   private fun openLink() {
-    val input = EditText(this).apply {
-      hint = "https://…/film.mp4"; isSingleLine = true; textDirection = View.TEXT_DIRECTION_LTR
+    val input = field(prefs.getString("lastUrl", "") ?: "", "https://…/film.mp4").apply {
+      textDirection = View.TEXT_DIRECTION_LTR
       inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-      setText(prefs.getString("lastUrl", "")); selectAll()
+      selectAll()
     }
-    AlertDialog.Builder(this).setTitle(tr("پخش لینک", "Play a link")).setView(input)
-      .setPositiveButton(tr("پخش", "Play")) { _, _ ->
+    sheet(tr("پخش لینک", "Play a link")) { box, d ->
+      box.addView(input, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), 0) })
+      actions(box, d, tr("پخش", "Play") to {
         val address = input.text.toString().trim()
         val uri = Uri.parse(address)
         if (uri.scheme?.lowercase() in listOf("http", "https", "rtsp", "rtmp")) {
           prefs.edit().putString("lastUrl", address).apply()
           play(arrayListOf(uri), 0)
         } else Toast.makeText(this, tr("آدرس باید با http یا https شروع شود", "The address must start with http or https"), Toast.LENGTH_LONG).show()
-      }
-      .setNegativeButton(android.R.string.cancel, null).show()
+      }, tr("انصراف", "Cancel") to {})
+    }
   }
 
   private fun play(uris: ArrayList<Uri>, i: Int) =

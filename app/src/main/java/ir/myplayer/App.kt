@@ -2,7 +2,6 @@ package ir.myplayer
 
 import android.app.Activity
 import android.app.ActivityManager
-import android.app.AlertDialog
 import android.app.Application
 import android.app.ApplicationExitInfo
 import android.content.ClipData
@@ -53,10 +52,11 @@ fun Activity.showCrash() {
   val file = File(filesDir, "crash.txt")
   if (!file.exists()) { Toast.makeText(this, tr("خطایی ثبت نشده است", "No error has been recorded"), Toast.LENGTH_SHORT).show(); return }
   val report = file.readText()
-  AlertDialog.Builder(this).setTitle(tr("گزارش آخرین خطا", "Last error report")).setMessage(report.take(1500))
-    .setPositiveButton(tr("ارسال", "Send")) { _, _ ->
+  sheet(tr("گزارش آخرین خطا", "Last error report")) { box, d ->
+    box.addView(label(report.take(1500), 12f).apply { setPadding(dp(16), 0, dp(16), 0); textDirection = android.view.View.TEXT_DIRECTION_LTR })
+    actions(box, d, tr("ارسال", "Send") to {
       startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report), null))
-    }
-    .setNeutralButton(tr("کپی", "Copy")) { _, _ -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Xylen", report)) }
-    .setNegativeButton(tr("بستن", "Close"), null).show()
+    }, tr("کپی", "Copy") to { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Xylen", report)) },
+      tr("بستن", "Close") to {})
+  }
 }
