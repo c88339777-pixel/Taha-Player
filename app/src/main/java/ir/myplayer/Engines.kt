@@ -48,6 +48,10 @@ interface Engine {
   val dropped: String
   val decoderName: String
   val surface: SurfaceView?
+  // the view the film is drawn on
+  val picture: View?
+  // raise the subtitles this many pixels above their usual place
+  fun lift(px: Int)
   fun snapshot(done: (Bitmap?) -> Unit)
   fun frame(step: Int)
   fun picture(on: Boolean, bright: Float, contrast: Float, saturation: Float, sharp: Float)
@@ -186,6 +190,13 @@ class VlcEngine(private val a: Activity, session: Int, private val textured: Boo
     return (if (id != 0) layout.findViewById<View>(id) else null) ?: findView(layout) { it is SurfaceView || it is TextureView }
   }
   override val surface get() = video() as? SurfaceView
+  override val picture get() = video()
+  override fun lift(px: Int) {
+    val id = a.resources.getIdentifier("surface_subtitles", "id", a.packageName)
+    val v = (if (id != 0) layout.findViewById<View>(id) else null) ?: return
+    val free = v.height * prefs.getFloat("subBottom", 0.08f)
+    v.translationY = -Math.max(0f, px - free)
+  }
 
   override fun snapshot(done: (Bitmap?) -> Unit) {
     val v = video()
@@ -238,6 +249,13 @@ class MpvEngine(private val a: Activity, session: Int) : Engine, SurfaceHolder.C
   private val screen = SurfaceView(a)
   override val view: View = screen
   override val surface: SurfaceView get() = screen
+  override val picture: View get() = screen
+  override fun lift(px: Int) {
+    if (!alive || screen.height <= 0) return
+    val usual = 100 - prefs.getFloat("subBottom", 0.08f) * 100
+    val raised = Math.min(usual, 100 - px * 100f / screen.height)
+    MPVLib.setPropertyString("sub-pos", "${Math.round(raised).coerceIn(0, 100)}")
+  }
   override var listener: (Event) -> Unit = {}
   private var alive = false
   private var ready = false

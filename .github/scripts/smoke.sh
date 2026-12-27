@@ -70,7 +70,7 @@ sleep 8
 id=$(adb shell content query --uri content://media/external/video/media --projection _id | head -1 | grep -o '_id=[0-9]*' | cut -d= -f2)
 colored() {
   prefs 0
-  adb shell "echo '<map><int name=\"skin\" value=\"$1\" /><string name=\"last\">content://media/external/video/media/$id</string><string name=\"lang\">fa</string></map>' > /data/data/ir.myplayer/shared_prefs/p.xml"
+  adb shell "echo '<map><int name=\"skin\" value=\"$1\" /><boolean name=\"glass\" value=\"${GLASS:-false}\" /><string name=\"last\">content://media/external/video/media/$id</string><string name=\"lang\">fa</string></map>' > /data/data/ir.myplayer/shared_prefs/p.xml"
 }
 for skin in 1 2; do
   colored $skin
@@ -85,5 +85,18 @@ for skin in 1 2; do
   s=$(size); w=${s%x*}; h=${s#*x}
   adb shell input tap $((h / 2)) $((w / 2)); sleep 1.5
   shot color$skin
+  crashes
+done
+
+echo "=== liquid glass"
+GLASS=true
+for engine in 0 1 2; do
+  colored 2
+  adb shell "sed -i 's/<map>/<map><int name=\\\"engine\\\" value=\\\"$engine\\\" \\/>/' /data/data/ir.myplayer/shared_prefs/p.xml"
+  adb shell am start -W -n ir.myplayer/.PlayerActivity -d file:///sdcard/Movies/test.mkv
+  sleep 10
+  s=$(size); w=${s%x*}; h=${s#*x}
+  adb shell input tap $((h / 2)) $((w / 2)); sleep 1.5
+  shot glass$engine
   crashes
 done

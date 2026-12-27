@@ -3,6 +3,7 @@ package ir.myplayer
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.view.*
@@ -14,7 +15,9 @@ class Actions(
   val equalizer: () -> Unit, val speed: () -> Unit, val screenshot: () -> Unit, val background: () -> Unit, val rotate: () -> Unit,
   val abRepeat: () -> Unit, val repeat: () -> Unit, val sleep: () -> Unit, val playlist: () -> Unit, val goTo: () -> Unit,
   val previous: () -> Unit, val play: () -> Unit, val next: () -> Unit, val fit: () -> Unit, val fitLong: () -> Unit, val pip: () -> Unit,
-  val lock: (Boolean) -> Unit, val touched: () -> Unit
+  val lock: (Boolean) -> Unit, val touched: () -> Unit,
+  // the view the film is drawn on (for the glass), and how far subtitles must rise to stay visible
+  val video: () -> View?, val lift: (Int) -> Unit
 )
 
 // The one player screen shared by Exo, VLC and MPV: title bar, a capsule of shortcuts under it,
@@ -25,9 +28,10 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
   private fun shade(from: GradientDrawable.Orientation) = GradientDrawable(from, intArrayOf(skin.tint(0xD0), skin.tint(0x60), 0))
   private fun alpha(c: Int, al: Int) = (c and 0xFFFFFF) or (al shl 24)
   // a dark rounded surface tinted and outlined with the player color
-  private fun panel(radius: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(blend(0xE0, 0.20f), blend(0xD0, 0.06f))).apply {
-    cornerRadius = dp(radius).toFloat(); setStroke(dp(1), alpha(ACCENT, 0x80))
-  }
+  private fun panel(radius: Int): Drawable = GlassDrawable(backdrop, dp(radius).toFloat(),
+    GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(blend(0xE0, 0.20f), blend(0xD0, 0.06f))).apply {
+      cornerRadius = dp(radius).toFloat(); setStroke(dp(1), alpha(ACCENT, 0x80))
+    })
   private fun blend(al: Int, amount: Float): Int {
     fun mix(shift: Int) = (12 + (((ACCENT shr shift) and 0xFF) - 12) * amount).toInt()
     return (al shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
@@ -48,6 +52,24 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
   }
 
   val ui = FrameLayout(a)
+  private val backdrop = Backdrop(ui, act.video)
+  private var lifted = 0
+  // a few times a second: refresh the picture behind the glass and keep subtitles above the panel
+  private val pulse = object : Runnable {
+    override fun run() {
+      backdrop.tick()
+      val px = if (ui.isShown && ui.alpha > 0.5f && bottom.isShown && bottom.alpha > 0.5f) bottom.height - bottom.paddingTop else 0
+      if (px != lifted) { lifted = px; act.lift(px) }
+      ui.postDelayed(this, if (backdrop.on) 50L else 150L)
+    }
+  }
+
+  fun applyGlass() {
+    backdrop.read(a)
+    // the shade behind the panels steps back so the glass has something to show
+    top.background?.alpha = if (backdrop.on) 90 else 255
+    bottom.background?.alpha = if (backdrop.on) 90 else 255
+  }
   val top = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; background = shade(GradientDrawable.Orientation.TOP_BOTTOM); setPadding(dp(12), dp(8), dp(12), dp(20)) }
   val bottom = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; background = shade(GradientDrawable.Orientation.BOTTOM_TOP); setPadding(dp(16), dp(24), dp(16), dp(10)) }
   val name: TextView = label("", 16f).apply { setTypeface(face, Typeface.BOLD); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.START; setPadding(dp(12), 0, dp(12), 0) }
@@ -156,6 +178,9 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
       insets
     }
     root.addView(ui)
+    backdrop.panels.addAll(listOf(back, tracks, quick, deck, unlock))
+    applyGlass()
+    ui.post(pulse)
   }
 
   private fun setLocked(on: Boolean) {

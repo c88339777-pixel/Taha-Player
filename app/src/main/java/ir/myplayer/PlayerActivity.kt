@@ -326,6 +326,11 @@ class PlayerActivity : Activity() {
   private val handler = Handler(Looper.getMainLooper())
   private val hide = Runnable { if (player.isPlaying) hideUi() }
   private fun hideUi() = ui.fadeOut()
+  private fun liftSubtitles(px: Int) {
+    val v = view.subtitleView ?: return
+    val free = v.height * prefs.getFloat("subBottom", 0.08f)
+    v.animate().translationY(-Math.max(0f, px - free)).setDuration(150).start()
+  }
   private val hideOsd = Runnable { osd.visibility = View.GONE }
   private var refresh = {}
   private val tick = object : Runnable { override fun run() { refresh(); handler.postDelayed(this, 500) } }
@@ -399,7 +404,9 @@ class PlayerActivity : Activity() {
       fit = { mode = (mode + 1) % 4; zoom = 1f; applyMode(); saveView(); toast(modes()[mode]) }, fitLong = { ratioMenu() },
       pip = { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) },
       lock = { locked = it; if (it) restartChip.visibility = View.GONE },
-      touched = { if (!panel.isOpen) poke() }
+      touched = { if (!panel.isOpen) poke() },
+      video = { view.videoSurfaceView },
+      lift = { px -> liftSubtitles(px) }
     ))
     ui = chrome.ui; name = chrome.name; speedKey = chrome.speedKey; decoderKey = chrome.engineKey
     decoderKey.text = decoderLabel()
@@ -811,6 +818,7 @@ class PlayerActivity : Activity() {
       Tile(Icon.PALETTE, tr("رنگ پلیر", "Color"), false, go { pickSkin { restart() } }),
       Tile(Icon.STATS, tr("آمار زنده", "Live stats"), prefs.getBoolean("stats", false)) { prefs.edit().putBoolean("stats", !prefs.getBoolean("stats", false)).apply(); moreMenu() }
     ))
+    panel.glass(this) { chrome.applyGlass() }
   }
 
   private fun playlistPanel() {

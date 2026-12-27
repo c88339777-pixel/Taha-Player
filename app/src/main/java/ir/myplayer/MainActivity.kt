@@ -112,6 +112,7 @@ class MainActivity : Activity() {
     chip(Icon.LINK, tr("پخش لینک", "Play a link")) { openLink() }
     chip(Icon.SORT, tr("مرتب‌سازی", "Sort")) { prefs.edit().putBoolean("byName", !prefs.getBoolean("byName", false)).apply(); show() }
     chip(Icon.PALETTE, tr("رنگ پلیر", "Player color")) { pickSkin { recreate() } }
+    chip(Icon.TUNE, tr("تنظیمات", "Settings")) { settings() }
     chip(Icon.GLOBE, if (isFa) "English" else "فارسی") { prefs.edit().putString("lang", if (isFa) "en" else "fa").apply(); recreate() }
 
     grid = GridView(this).apply { verticalSpacing = dp(6); horizontalSpacing = dp(10); setPadding(dp(16), 0, dp(16), dp(96)); clipToPadding = false }
@@ -260,6 +261,31 @@ class MainActivity : Activity() {
   private fun enter() {
     grid.visibility = View.INVISIBLE; grid.alpha = 0f; grid.translationY = dp(16).toFloat(); grid.visibility = View.VISIBLE
     grid.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+  }
+
+  private fun settings() {
+    val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(12), dp(24), dp(8)) }
+    val on = Switch(this).apply {
+      text = tr("لیکویید گلس", "Liquid glass"); textSize = 17f; isChecked = prefs.getBoolean("glass", false)
+      thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT); setPadding(0, dp(10), 0, dp(10))
+      setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("glass", c).apply() }
+    }
+    val start = prefs.getInt("glassAmount", 60)
+    val value = text("", 14f)
+    fun paint(n: Int) { value.text = tr("میزان شیشه‌ای بودن", "Glass strength") + "  " + n + "٪" }
+    paint(start)
+    val bar = SeekBar(this).apply {
+      max = 100; progress = start
+      progressTintList = android.content.res.ColorStateList.valueOf(ACCENT); thumbTintList = progressTintList
+      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { paint(p); if (user) prefs.edit().putInt("glassAmount", p).apply() }
+        override fun onStartTrackingTouch(s: SeekBar) {}
+        override fun onStopTrackingTouch(s: SeekBar) {}
+      })
+    }
+    box.addView(on, -1, -2); box.addView(value); box.addView(bar, -1, dp(40))
+    box.addView(text(tr("روی دکمه‌ها و پنل‌های صفحه‌ی پخش اعمال می‌شود", "Applies to the buttons and panels of the player"), 12f).apply { alpha = .6f })
+    AlertDialog.Builder(this).setTitle(tr("تنظیمات", "Settings")).setView(box).setPositiveButton(android.R.string.ok, null).show()
   }
 
   // a direct address of a video or stream (mp4, mkv, m3u8, rtsp ...)

@@ -340,6 +340,8 @@ class AltActivity : Activity() {
       fit = { mode = (mode + 1) % 4; zoom = 1f; applyMode(); toast(modes()[mode]) }, fitLong = { ratioMenu() },
       pip = { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) },
       lock = { locked = it; if (it) restartChip.visibility = View.GONE },
+      video = { engine?.picture },
+      lift = { px -> engine?.lift(px) },
       touched = { if (!panel.isOpen) poke() }
     ))
     ui = chrome.ui; name = chrome.name; speedKey = chrome.speedKey; cur = chrome.cur; dur = chrome.dur; seek = chrome.seek
@@ -628,6 +630,7 @@ class AltActivity : Activity() {
       Tile(Icon.PALETTE, tr("رنگ پلیر", "Color"), false, go { pickSkin { restart() } }),
       Tile(Icon.STATS, tr("آمار زنده", "Live stats"), prefs.getBoolean("stats", false)) { prefs.edit().putBoolean("stats", !prefs.getBoolean("stats", false)).apply(); moreMenu() }
     ))
+    panel.glass(this) { chrome.applyGlass() }
   }
 
   private fun boostMenu() {
