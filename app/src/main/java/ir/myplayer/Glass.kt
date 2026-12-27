@@ -27,12 +27,20 @@ class Backdrop(private val ui: View, private val video: () -> View?) {
 
   fun read(c: Context) {
     val prefs = c.getSharedPreferences("p", 0)
-    on = prefs.getBoolean("glass", false)
-    amount = prefs.getInt("glassAmount", 60).coerceIn(0, 100) / 100f
+    // the battery saver wins: glass needs a copy of the picture many times a second
+    on = prefs.getBoolean("glass", false) && !prefs.getBoolean("powerMax", false)
+    amount = prefs.getInt("glassAmount", 70).coerceIn(0, 100) / 100f
     panels.forEach { it.invalidate() }
   }
 
+  private var last = 0L
+  var playing = true
+
   fun tick() {
+    val now = SystemClock.uptimeMillis()
+    // a still picture does not need copying as often
+    if (now - last < if (playing || shader == null) 60 else 500) return
+    last = now
     if (on && !busy && ui.isShown && ui.alpha > 0f && ui.width > 0 && ui.height > 0) capture()
   }
 
@@ -69,14 +77,20 @@ class Backdrop(private val ui: View, private val video: () -> View?) {
       out = Bitmap.createBitmap(WIDTH, height, Bitmap.Config.ARGB_8888)
       back = out
       pixels = IntArray(WIDTH * height); line = IntArray(Math.max(WIDTH, height))
-      shader = BitmapShader(out, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+      shader = BitmapShader(out, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+        // without smoothing, the enlarged copy shows as squares
+        if (Build.VERSION.SDK_INT >= 33) filterMode = BitmapShader.FILTER_MODE_LINEAR
+      }
     }
     val canvas = Canvas(out)
     canvas.drawColor(Color.BLACK)
-    canvas.drawBitmap(picture, null, place, Paint(Paint.FILTER_BITMAP_FLAG))
-    val radius = 1 + Math.round(amount * 4)
+    // colours are pushed up a little so the frosted picture stays lively
+    canvas.drawBitmap(picture, null, place, Paint(Paint.FILTER_BITMAP_FLAG).apply {
+      colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.5f) })
+    })
+    val radius = 2 + Math.round(amount * 6)
     out.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, height)
-    repeat(2) {
+    repeat(3) {
       for (y in 0 until height) blur(y * WIDTH, 1, WIDTH, radius)
       for (x in 0 until WIDTH) blur(x, WIDTH, height, radius)
     }
@@ -100,12 +114,12 @@ class Backdrop(private val ui: View, private val video: () -> View?) {
     }
   }
 
-  companion object { private const val WIDTH = 192 }
+  companion object { private const val WIDTH = 160 }
 }
 
 // the background of one panel: the usual solid look, or glass when switched on
 class GlassDrawable(private val backdrop: Backdrop, private val corner: Float, private val solid: Drawable) : Drawable() {
-  private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private val matrix = Matrix()
   private val rect = RectF()
   private var lens: RuntimeShader? = null
@@ -124,12 +138,12 @@ class GlassDrawable(private val backdrop: Backdrop, private val corner: Float, p
     val radius = minOf(corner, w / 2, h / 2)
     val amount = backdrop.amount
     rect.set(0f, 0f, w, h)
-    matrix.setScale(ui.width / 192f, ui.width / 192f)
+    matrix.setScale(ui.width / 160f, ui.width / 160f)
     matrix.postTranslate((origin[0] - at[0]).toFloat(), (origin[1] - at[1]).toFloat())
     picture.setLocalMatrix(matrix)
     // more glass means less paint over the picture
     val tint = ACCENT and 0xFFFFFF
-    val veil = (0xB0 - amount * 0x80).toInt()
+    val veil = (0x90 - amount * 0x60).toInt()
     paint.style = Paint.Style.FILL
     paint.color = -0x1
     if (Build.VERSION.SDK_INT >= 33) {
@@ -137,8 +151,8 @@ class GlassDrawable(private val backdrop: Backdrop, private val corner: Float, p
       shader.setInputShader("picture", picture)
       shader.setFloatUniform("size", w, h)
       shader.setFloatUniform("radius", radius)
-      shader.setFloatUniform("bend", (4 + amount * 22) * d)
-      shader.setFloatUniform("shine", 0.25f + amount * 0.55f)
+      shader.setFloatUniform("bend", (8 + amount * 24) * d)
+      shader.setFloatUniform("shine", 0.35f + amount * 0.55f)
       paint.shader = null
       paint.shader = shader
       canvas.drawRect(rect, paint)
@@ -150,10 +164,11 @@ class GlassDrawable(private val backdrop: Backdrop, private val corner: Float, p
     // a dark veil keeps white icons readable over a bright scene, with a breath of the player color
     paint.color = (veil shl 24) or (blendDark(tint))
     canvas.drawRoundRect(rect, radius, radius, paint)
-    paint.style = Paint.Style.STROKE; paint.strokeWidth = d
-    paint.shader = LinearGradient(0f, 0f, w * .6f, h * 1.6f,
-      intArrayOf(0xCCFFFFFF.toInt(), 0x22FFFFFF, (0x99 shl 24) or tint), null, Shader.TileMode.CLAMP)
-    rect.inset(d / 2, d / 2)
+    // a thin bright edge that catches the light at two opposite corners
+    paint.style = Paint.Style.STROKE; paint.strokeWidth = d * 1.2f
+    paint.shader = LinearGradient(0f, 0f, minOf(w, h * 3), h,
+      intArrayOf(0xF0FFFFFF.toInt(), 0x30FFFFFF, 0x18FFFFFF, (0xD0 shl 24) or tint), floatArrayOf(0f, .3f, .7f, 1f), Shader.TileMode.CLAMP)
+    rect.inset(d * .6f, d * .6f)
     canvas.drawRoundRect(rect, radius, radius, paint)
     paint.shader = null
   }
@@ -186,7 +201,7 @@ class GlassDrawable(private val backdrop: Backdrop, private val corner: Float, p
         n = n / max(length(n), 0.001);
         float edge = clamp(1.0 + d / (bend * 1.5), 0.0, 1.0);
         float2 from = p - n * edge * edge * bend;
-        half3 color = picture.eval(from).rgb;
+        half3 color = picture.eval(from).rgb * 0.92 + half3(0.04);
         float rim = smoothstep(-bend * 0.5, 0.0, d);
         color += half3(rim * rim * abs(dot(n, float2(-0.45, -0.89))) * shine);
         float inside = clamp(0.5 - d, 0.0, 1.0);
@@ -200,6 +215,8 @@ class GlassDrawable(private val backdrop: Backdrop, private val corner: Float, p
 fun SidePanel.glass(c: Context, changed: () -> Unit) {
   val prefs = c.getSharedPreferences("p", 0)
   divider()
+  toggle(c.tr("صرفه‌جویی حداکثری باتری", "Maximum battery saver"), prefs.getBoolean("powerMax", false)) { prefs.edit().putBoolean("powerMax", it).apply(); changed() }
+  note(c.tr("صفحه روی ۶۰ هرتز می‌ماند و گلس خاموش می‌شود", "Holds the screen at 60 Hz and turns glass off"))
   toggle(c.tr("لیکویید گلس", "Liquid glass"), prefs.getBoolean("glass", false)) { prefs.edit().putBoolean("glass", it).apply(); changed() }
-  slider(c.tr("میزان شیشه‌ای بودن", "Glass strength"), 0, 100, prefs.getInt("glassAmount", 60)) { prefs.edit().putInt("glassAmount", it).apply(); changed() }
+  slider(c.tr("میزان شیشه‌ای بودن", "Glass strength"), 0, 100, prefs.getInt("glassAmount", 70)) { prefs.edit().putInt("glassAmount", it).apply(); changed() }
 }

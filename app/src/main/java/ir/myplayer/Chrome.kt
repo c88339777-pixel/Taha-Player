@@ -60,15 +60,16 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
       backdrop.tick()
       val px = if (ui.isShown && ui.alpha > 0.5f && bottom.isShown && bottom.alpha > 0.5f) bottom.height - bottom.paddingTop else 0
       if (px != lifted) { lifted = px; act.lift(px) }
-      ui.postDelayed(this, if (backdrop.on) 50L else 150L)
+      // nearly idle while the controls are away
+      ui.postDelayed(this, if (!ui.isShown) 400L else if (backdrop.on) 33L else 200L)
     }
   }
 
   fun applyGlass() {
     backdrop.read(a)
     // the shade behind the panels steps back so the glass has something to show
-    top.background?.alpha = if (backdrop.on) 90 else 255
-    bottom.background?.alpha = if (backdrop.on) 90 else 255
+    top.background?.alpha = if (backdrop.on) 70 else 255
+    bottom.background?.alpha = if (backdrop.on) 70 else 255
   }
   val top = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; background = shade(GradientDrawable.Orientation.TOP_BOTTOM); setPadding(dp(12), dp(8), dp(12), dp(20)) }
   val bottom = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; background = shade(GradientDrawable.Orientation.BOTTOM_TOP); setPadding(dp(16), dp(24), dp(16), dp(10)) }
@@ -94,7 +95,10 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
   var locked = false
     private set
 
-  fun setPlaying(on: Boolean) = icon(playButton, if (on) Icon.PAUSE_BOLD else Icon.PLAY, 13, 0xFF0B0F14.toInt())
+  fun setPlaying(on: Boolean) {
+    backdrop.playing = on
+    icon(playButton, if (on) Icon.PAUSE_BOLD else Icon.PLAY, 13, 0xFF0B0F14.toInt())
+  }
   // switched on: the icon sits on a disc of the player color
   fun setBackgroundPlay(on: Boolean) {
     backgroundKey.background = if (on) circle(ACCENT) else null

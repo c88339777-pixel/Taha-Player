@@ -2,7 +2,7 @@ plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
 android {
   namespace 'ir.myplayer'
   compileSdk 34
-  defaultConfig { applicationId 'ir.myplayer'; minSdk 29; targetSdk 34; versionCode 14; versionName '5.2'
+  defaultConfig { applicationId 'ir.myplayer'; minSdk 29; targetSdk 34; versionCode 15; versionName '5.3'
     // -Parm64 makes the small download for 64-bit ARM phones
     if (project.hasProperty('arm64')) ndk { abiFilters 'arm64-v8a' } }
   signingConfigs {

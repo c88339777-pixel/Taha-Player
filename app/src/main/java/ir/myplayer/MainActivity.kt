@@ -270,7 +270,7 @@ class MainActivity : Activity() {
       thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT); setPadding(0, dp(10), 0, dp(10))
       setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("glass", c).apply() }
     }
-    val start = prefs.getInt("glassAmount", 60)
+    val start = prefs.getInt("glassAmount", 70)
     val value = text("", 14f)
     fun paint(n: Int) { value.text = tr("میزان شیشه‌ای بودن", "Glass strength") + "  " + n + "٪" }
     paint(start)
@@ -283,6 +283,13 @@ class MainActivity : Activity() {
         override fun onStopTrackingTouch(s: SeekBar) {}
       })
     }
+    val saver = Switch(this).apply {
+      text = tr("صرفه‌جویی حداکثری باتری", "Maximum battery saver"); textSize = 17f; isChecked = prefs.getBoolean("powerMax", false)
+      thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT); setPadding(0, dp(10), 0, 0)
+      setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("powerMax", c).apply() }
+    }
+    box.addView(saver, -1, -2)
+    box.addView(text(tr("صفحه روی ۶۰ هرتز می‌ماند و گلس خاموش می‌شود", "Holds the screen at 60 Hz and turns glass off"), 12f).apply { alpha = .6f })
     box.addView(on, -1, -2); box.addView(value); box.addView(bar, -1, dp(40))
     box.addView(text(tr("روی دکمه‌ها و پنل‌های صفحه‌ی پخش اعمال می‌شود", "Applies to the buttons and panels of the player"), 12f).apply { alpha = .6f })
     AlertDialog.Builder(this).setTitle(tr("تنظیمات", "Settings")).setView(box).setPositiveButton(android.R.string.ok, null).show()

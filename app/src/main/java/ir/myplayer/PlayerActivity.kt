@@ -171,15 +171,17 @@ class PlayerActivity : Activity() {
     val rate = if (Math.abs(fps - Math.round(fps)) < 0.1f) Math.round(fps).toFloat() else fps
     @Suppress("DEPRECATION") val screen = windowManager.defaultDisplay
     val current = screen.mode
+    // the slowest rate that still shows every frame evenly costs the least power
+    val saver = prefs.getBoolean("powerMax", false)
     val best = screen.supportedModes.filter {
       val times = Math.round(it.refreshRate / rate)
-      it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight &&
-        times >= 1 && Math.abs(it.refreshRate - times * rate) < 0.8f
-    }.maxByOrNull { it.refreshRate }
+      it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight && it.refreshRate >= 47f &&
+        (saver || times >= 1 && Math.abs(it.refreshRate - times * rate) < 0.8f)
+    }.minByOrNull { it.refreshRate }
     if (best != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
     // the video surface states its rate too; some phones only listen to this
     val surface = (view.videoSurfaceView as? SurfaceView)?.holder?.surface
-    if (Build.VERSION.SDK_INT >= 30 && surface != null && surface.isValid)
+    if (!saver && Build.VERSION.SDK_INT >= 30 && surface != null && surface.isValid)
       runCatching { surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
   }
 
@@ -204,7 +206,7 @@ class PlayerActivity : Activity() {
   private val abLoop = object : Runnable {
     override fun run() {
       if (pointB > pointA && pointA >= 0 && player.currentPosition >= pointB) player.seekTo(pointA)
-      handler.postDelayed(this, 200)
+      handler.postDelayed(this, if (pointB > pointA && pointA >= 0) 200L else 1000L)
     }
   }
 
@@ -270,7 +272,7 @@ class PlayerActivity : Activity() {
           else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
       }
       override fun onRenderedFirstFrame() { matchRefreshRate() }
-      override fun onIsPlayingChanged(on: Boolean) { chrome.setPlaying(on); poke() }
+      override fun onIsPlayingChanged(on: Boolean) { chrome.setPlaying(on); keepAwake(on); poke() }
       override fun onTracksChanged(t: Tracks) {
         val video = t.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
         if (video.isNotEmpty() && video.none { it.isSelected }) showProblem(tr("هیچ دیکودری تصویر این فیلم را پخش نمی‌کند", "No decoder can play this picture"))
@@ -333,7 +335,7 @@ class PlayerActivity : Activity() {
   }
   private val hideOsd = Runnable { osd.visibility = View.GONE }
   private var refresh = {}
-  private val tick = object : Runnable { override fun run() { refresh(); handler.postDelayed(this, 500) } }
+  private val tick = object : Runnable { override fun run() { refresh(); handler.postDelayed(this, if (chrome.ui.isShown) 500L else 1000L) } }
 
   @Suppress("DEPRECATION")
   private fun screenRate() = windowManager.defaultDisplay.refreshRate
@@ -818,7 +820,7 @@ class PlayerActivity : Activity() {
       Tile(Icon.PALETTE, tr("رنگ پلیر", "Color"), false, go { pickSkin { restart() } }),
       Tile(Icon.STATS, tr("آمار زنده", "Live stats"), prefs.getBoolean("stats", false)) { prefs.edit().putBoolean("stats", !prefs.getBoolean("stats", false)).apply(); moreMenu() }
     ))
-    panel.glass(this) { chrome.applyGlass() }
+    panel.glass(this) { chrome.applyGlass(); matchRefreshRate() }
   }
 
   private fun playlistPanel() {
@@ -985,6 +987,19 @@ class PlayerActivity : Activity() {
       level.visibility = View.GONE; stats.visibility = View.GONE; restartChip.visibility = View.GONE
     } else view.postDelayed({ applyMode() }, 300)
   }
-  override fun onStop() { super.onStop(); if (!::player.isInitialized) return; save(); if (isFinishing || !prefs.getBoolean("bg", false)) player.pause() }
+  private var audioOnly = false
+  private fun videoDecoding(on: Boolean) {
+    audioOnly = !on
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !on).build()
+  }
+  private fun keepAwake(on: Boolean) =
+    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+  override fun onStart() { super.onStart(); if (::player.isInitialized && audioOnly) videoDecoding(true) }
+  override fun onStop() {
+    super.onStop()
+    if (!::player.isInitialized) return
+    save()
+    if (isFinishing || !prefs.getBoolean("bg", false)) player.pause() else videoDecoding(false)
+  }
   override fun onDestroy() { super.onDestroy(); handler.removeCallbacksAndMessages(null); if (!::player.isInitialized) { frames.shutdown(); return }; frames.execute { retriever?.release() }; frames.shutdown(); equalizer?.release(); booster?.release(); player.release(); voice.live?.close() }
 }

@@ -56,7 +56,7 @@ interface Engine {
   fun frame(step: Int)
   fun picture(on: Boolean, bright: Float, contrast: Float, saturation: Float, sharp: Float)
   fun resume()
-  fun suspend()
+  fun suspend(audioOnly: Boolean)
   fun release()
 }
 
@@ -219,13 +219,18 @@ class VlcEngine(private val a: Activity, session: Int, private val textured: Boo
     v.setLayerPaint(Paint().apply { colorFilter = ColorMatrixColorFilter(m) })
   }
 
+  private var muted = false
   override fun resume() {
     attach()
+    if (muted) { mp.setVideoTrackEnabled(true); muted = false }
     // the new surface has no reference picture: seek to where we are to decode from a key frame
     if (lost && mp.length > 0) mp.time = mp.time
     lost = false
   }
-  override fun suspend() { if (attached) { mp.detachViews(); attached = false; lost = true } }
+  override fun suspend(audioOnly: Boolean) {
+    if (audioOnly) { mp.setVideoTrackEnabled(false); muted = true }
+    if (attached) { mp.detachViews(); attached = false; lost = true }
+  }
 
   override fun release() {
     mp.setEventListener(null)
@@ -457,8 +462,18 @@ class MpvEngine(private val a: Activity, session: Int) : Engine, SurfaceHolder.C
     MPVLib.setPropertyString("sharpen", "${if (on) sharp * 2 else 0f}")
   }
 
-  override fun resume() {}
-  override fun suspend() {}
+  private var picked: String? = null
+  override fun resume() {
+    val id = picked ?: return
+    picked = null
+    if (alive) MPVLib.setPropertyString("vid", id)
+  }
+  // listening with the screen off: stop decoding the picture
+  override fun suspend(audioOnly: Boolean) {
+    if (!audioOnly || !alive || picked != null) return
+    picked = MPVLib.getPropertyString("vid") ?: "auto"
+    MPVLib.setPropertyString("vid", "no")
+  }
 
   override fun release() {
     if (!alive) return

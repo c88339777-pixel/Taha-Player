@@ -89,12 +89,12 @@ class AltActivity : Activity() {
   private val sleep = Runnable { engine?.pause() }
   private var ticks = 0
   private var played = false
-  private val tick = object : Runnable { override fun run() { refresh(); handler.postDelayed(this, 500) } }
+  private val tick = object : Runnable { override fun run() { refresh(); handler.postDelayed(this, if (chrome.ui.isShown) 500L else 1000L) } }
   private val abLoop = object : Runnable {
     override fun run() {
       val e = engine
       if (e != null && pointA >= 0 && pointB > pointA && e.time >= pointB) e.seek(pointA)
-      handler.postDelayed(this, 200)
+      handler.postDelayed(this, if (pointB > pointA && pointA >= 0) 200L else 1000L)
     }
   }
 
@@ -173,6 +173,7 @@ class AltActivity : Activity() {
   private fun playing(on: Boolean) {
     playingShown = on
     chrome.setPlaying(on)
+    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     poke()
   }
 
@@ -270,13 +271,16 @@ class AltActivity : Activity() {
     val rate = if (Math.abs(fps - Math.round(fps)) < 0.1f) Math.round(fps).toFloat() else fps
     @Suppress("DEPRECATION") val screen = windowManager.defaultDisplay
     val current = screen.mode
+    // the slowest rate that still shows every frame evenly costs the least power
+    val saver = prefs.getBoolean("powerMax", false)
     val best = screen.supportedModes.filter {
       val times = Math.round(it.refreshRate / rate)
-      it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight && times >= 1 && Math.abs(it.refreshRate - times * rate) < 0.8f
-    }.maxByOrNull { it.refreshRate }
+      it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight && it.refreshRate >= 47f &&
+        (saver || times >= 1 && Math.abs(it.refreshRate - times * rate) < 0.8f)
+    }.minByOrNull { it.refreshRate }
     if (best != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
     val surface = e.surface?.holder?.surface
-    if (Build.VERSION.SDK_INT >= 30 && surface != null && surface.isValid)
+    if (!saver && Build.VERSION.SDK_INT >= 30 && surface != null && surface.isValid)
       runCatching { surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
   }
 
@@ -297,7 +301,10 @@ class AltActivity : Activity() {
       seek.progress = (now * 1000 / length).toInt()
     }
     if (now > 0) played = true
-    if (e.playing != playingShown) { playingShown = e.playing; chrome.setPlaying(playingShown) }
+    if (e.playing != playingShown) {
+      playingShown = e.playing; chrome.setPlaying(playingShown)
+      if (playingShown) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
     val speed = e.rate
     val text = (if (speed == speed.toInt().toFloat()) "${speed.toInt()}" else "$speed") + "×"
     if (speedKey.text.toString() != text) speedKey.text = text
@@ -630,7 +637,7 @@ class AltActivity : Activity() {
       Tile(Icon.PALETTE, tr("رنگ پلیر", "Color"), false, go { pickSkin { restart() } }),
       Tile(Icon.STATS, tr("آمار زنده", "Live stats"), prefs.getBoolean("stats", false)) { prefs.edit().putBoolean("stats", !prefs.getBoolean("stats", false)).apply(); moreMenu() }
     ))
-    panel.glass(this) { chrome.applyGlass() }
+    panel.glass(this) { chrome.applyGlass(); matchRefreshRate() }
   }
 
   private fun boostMenu() {
@@ -818,8 +825,9 @@ class AltActivity : Activity() {
     super.onStop()
     val e = engine ?: return
     save()
-    if (isFinishing || !prefs.getBoolean("bg", false)) e.pause()
-    e.suspend()
+    val listening = !isFinishing && prefs.getBoolean("bg", false)
+    if (!listening) e.pause()
+    e.suspend(listening)
   }
   override fun onPictureInPictureModeChanged(pip: Boolean, c: Configuration) { if (pip) {
       ui.visibility = View.GONE; osd.visibility = View.GONE; level.visibility = View.GONE
