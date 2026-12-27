@@ -10,7 +10,7 @@ class Skin(val fa: String, val en: String, val accent: Int, private val base: In
 }
 
 val SKINS = listOf(
-  Skin("آبی (MX)", "Blue (MX)", 0xFF3B9EFF.toInt(), 0x000000),
+  Skin("آبی", "Blue", 0xFF3B9EFF.toInt(), 0x000000),
   Skin("سبز دومزدی", "Doomsday green", 0xFF00E676.toInt(), 0x04120A),
   Skin("بنفش", "Purple", 0xFFB07CFF.toInt(), 0x12081F),
   Skin("قرمز", "Red", 0xFFFF4D5E.toInt(), 0x17060A),

@@ -71,6 +71,10 @@ class Icon(private val d: String, private val fill: Boolean = false) : Drawable(
     const val INFO = "O 12 12 9 M 12 11 L 12 17 M 12 7 L 12 8"
     const val SEARCH = "O 10 10 6 M 15 15 L 20 20"
     const val GRID = "M 4 4 L 10 4 L 10 10 L 4 10 Z M 14 4 L 20 4 L 20 10 L 14 10 Z M 4 14 L 10 14 L 10 20 L 4 20 Z M 14 14 L 20 14 L 20 20 L 14 20 Z"
+    const val OPEN = "M 3 6 L 9 6 L 11 8 L 21 8 L 21 19 L 3 19 Z"
+    const val LINK = "M 10 7 L 7 7 L 3 12 L 7 17 L 10 17 M 14 7 L 17 7 L 21 12 L 17 17 L 14 17 M 8 12 L 16 12"
+    const val SORT = "M 4 7 L 20 7 M 4 12 L 15 12 M 4 17 L 10 17"
+    const val GLOBE = "O 12 12 9 M 3 12 L 21 12 M 12 3 L 8 8 L 8 16 L 12 21 L 16 16 L 16 8 Z"
     const val PALETTE = "O 12 12 9 O 8 10 1 O 12 7 1 O 16 10 1"
   }
 }

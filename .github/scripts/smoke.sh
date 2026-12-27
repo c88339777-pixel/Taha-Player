@@ -60,3 +60,30 @@ adb shell am start -W -n ir.myplayer/.MainActivity
 sleep 6
 shot library
 crashes
+
+# the library and the player in other colors, with something to resume
+echo "=== colors"
+adb shell mkdir -p /sdcard/Download
+adb push test.mkv /sdcard/Download/second.mkv
+adb shell content call --uri content://media/ --method scan_volume --arg external_primary
+sleep 8
+id=$(adb shell content query --uri content://media/external/video/media --projection _id | head -1 | grep -o '_id=[0-9]*' | cut -d= -f2)
+colored() {
+  prefs 0
+  adb shell "echo '<map><int name=\"skin\" value=\"$1\" /><string name=\"last\">content://media/external/video/media/$id</string><string name=\"lang\">fa</string></map>' > /data/data/ir.myplayer/shared_prefs/p.xml"
+}
+for skin in 1 2; do
+  colored $skin
+  adb shell am start -W -n ir.myplayer/.MainActivity
+  sleep 6
+  shot library$skin
+  adb shell input tap 540 600; sleep 2
+  shot folder$skin
+  adb shell am force-stop ir.myplayer
+  adb shell am start -W -n ir.myplayer/.PlayerActivity -d file:///sdcard/Movies/test.mkv
+  sleep 10
+  s=$(size); w=${s%x*}; h=${s#*x}
+  adb shell input tap $((h / 2)) $((w / 2)); sleep 1.5
+  shot color$skin
+  crashes
+done
