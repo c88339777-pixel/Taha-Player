@@ -55,5 +55,5 @@ jobs:
             gh release upload "v$VERSION" "XylenPlayer-$VERSION-arm64.apk" --clobber
           else
             gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "صفحه‌ی تنظیمات تازه، دکمه‌ی + کنار ادامه، اسکرول و باز شدن روان‌تر فهرست، به خاطر سپردن صدا و زیرنویس هر فیلم، و انیمیشن‌های نرم‌تر."
+              --notes "صفحه‌ی تنظیمات تازه، دکمه‌ی + کنار ادامه، اسکرول و باز شدن روان‌تر فهرست، به خاطر سپردن صدا و زیرنویس هر فیلم، انیمیشن‌های نرم‌تر، جست‌وجو در همه‌ی فیلم‌ها، منوی حذف و تغییر نام و اشتراک‌گذاری با نگه‌داشتن روی فیلم، و گزارش خطا."
           fi

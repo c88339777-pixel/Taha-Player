@@ -76,7 +76,7 @@ class MainActivity : Activity() {
       else { search.setText(""); search.visibility = View.GONE }
     }
     // folders and files each remember their own layout
-    icon(Icon.GRID, tr("نما", "View")) { val key = if (folder == null) "folderGrid" else "grid"; prefs.edit().putBoolean(key, !prefs.getBoolean(key, folder != null)).apply(); show() }
+    icon(Icon.GRID, tr("نما", "View")) { val key = if (folder == null && query.isEmpty()) "folderGrid" else "grid"; prefs.edit().putBoolean(key, !prefs.getBoolean(key, folder != null)).apply(); show() }
     icon(Icon.TUNE, tr("تنظیمات", "Settings")) {
       startActivity(Intent(this, SettingsActivity::class.java))
       @Suppress("DEPRECATION") overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
@@ -118,6 +118,7 @@ class MainActivity : Activity() {
     screen.addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { marginEnd = dp(20); bottomMargin = dp(24) })
     setContentView(screen)
     if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(perm), 1)
+    if (b == null) offerCrash()
   }
 
   override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putString("folder", folder) }
@@ -215,31 +216,33 @@ class MainActivity : Activity() {
 
   private fun show() {
     val inside = folder
-    val isGrid = if (inside == null) prefs.getBoolean("folderGrid", false) else prefs.getBoolean("grid", true)
+    // a search from the first page looks through the films of every folder
+    val folders = inside == null && query.isEmpty()
+    val isGrid = if (folders) prefs.getBoolean("folderGrid", false) else prefs.getBoolean("grid", true)
     val byName = prefs.getBoolean("byName", false)
     val last = prefs.getString("last", null)
     title.text = inside ?: "Xylen Player"
     val cont = all.firstOrNull { it.uri.toString() == last }
     resume.visibility = if (inside == null && query.isEmpty() && cont != null) View.VISIBLE else View.GONE
     plus.visibility = if (inside == null && query.isEmpty()) View.VISIBLE else View.GONE
-    var files = all.filter { it.folder == inside && it.name.contains(query, true) }
+    var files = all.filter { (inside == null || it.folder == inside) && it.name.contains(query, true) }
     if (byName) files = files.sortedBy { it.name.lowercase() }
     val groups = all.groupBy { it.folder }
     val names = groups.keys.filter { it.contains(query, true) }.sortedBy { it.lowercase() }
     val recent = System.currentTimeMillis() / 1000 - 7 * 86400
-    val count = if (inside == null) names.size else files.size
+    val count = if (folders) names.size else files.size
     val state = grid.onSaveInstanceState()
-    grid.numColumns = if (!isGrid) 1 else if (inside == null) 3 else 2
+    grid.numColumns = if (!isGrid) 1 else if (folders) 3 else 2
 
     grid.adapter = object : BaseAdapter() {
       override fun getCount() = count
       override fun getItem(i: Int) = i
       override fun getItemId(i: Int) = i.toLong()
       override fun getView(i: Int, old: View?, g: ViewGroup): View {
-        val c = old?.tag as? Cell ?: Cell(isGrid, inside != null)
+        val c = old?.tag as? Cell ?: Cell(isGrid, !folders)
         val highlight: Boolean
         var progress: Int? = null
-        if (inside == null) {
+        if (folders) {
           val folderName = names[i]
           val vids = groups.getValue(folderName)
           c.name.text = folderName
@@ -265,9 +268,10 @@ class MainActivity : Activity() {
     }
     state?.let { grid.onRestoreInstanceState(it) }
     grid.setOnItemClickListener { _, _, i, _ ->
-      if (inside == null) { folder = names[i]; query = ""; show(); grid.setSelection(0); enter(1) }
+      if (folders) { folder = names[i]; query = ""; show(); grid.setSelection(0); enter(1) }
       else play(ArrayList(files.map { it.uri }), i)
     }
+    grid.setOnItemLongClickListener { _, _, i, _ -> if (folders) false else { menu(files[i]); true } }
   }
 
   // a folder slides in from the side it was opened toward, and back the other way
@@ -275,6 +279,72 @@ class MainActivity : Activity() {
     grid.animate().cancel()
     grid.alpha = 0f; grid.translationX = way * (if (isFa) -1 else 1) * dp(48).toFloat()
     grid.animate().alpha(1f).translationX(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+  }
+
+  private fun menu(v: Video) {
+    AlertDialog.Builder(this).setTitle(v.name).setItems(arrayOf(tr("اشتراک‌گذاری", "Share"), tr("تغییر نام", "Rename"), tr("مشخصات", "Details"), tr("حذف", "Delete"))) { _, w ->
+      when (w) {
+        0 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/*").putExtra(Intent.EXTRA_STREAM, v.uri)
+          .apply { clipData = ClipData.newRawUri(v.name, v.uri) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+        1 -> rename(v)
+        2 -> details(v)
+        else -> delete(v)
+      }
+    }.show()
+  }
+
+  private fun details(v: Video) {
+    var path = ""; var width = 0; var height = 0
+    runCatching { contentResolver.query(v.uri, arrayOf("_data", "width", "height"), null, null, null)?.use {
+      if (it.moveToFirst()) { path = it.getString(0) ?: ""; width = it.getInt(1); height = it.getInt(2) } } }
+    val s = v.dur / 1000
+    AlertDialog.Builder(this).setTitle(tr("مشخصات", "Details")).setMessage(listOf(v.name,
+      tr("مدت", "Length") + ": %d:%02d".format(s / 60, s % 60),
+      tr("حجم", "Size") + ": %.1f MB".format(v.size / 1048576.0),
+      tr("ابعاد", "Resolution") + ": $width×$height",
+      tr("مسیر", "Path") + ": \u200E$path").joinToString("\n")).setPositiveButton(android.R.string.ok, null).show()
+  }
+
+  // the system asks the user before another app's file is changed
+  private var pending: (() -> Unit)? = null
+  private fun ask(sender: IntentSender, then: () -> Unit) { pending = then; startIntentSenderForResult(sender, 3, null, 0, 0, 0) }
+  private fun failed() = Toast.makeText(this, tr("انجام نشد", "That did not work"), Toast.LENGTH_LONG).show()
+
+  private fun delete(v: Video) {
+    if (Build.VERSION.SDK_INT >= 30) {
+      ask(MediaStore.createDeleteRequest(contentResolver, listOf(v.uri)).intentSender) { refreshList() }
+      return
+    }
+    AlertDialog.Builder(this).setMessage(tr("این فیلم حذف شود؟", "Delete this video?") + "\n" + v.name)
+      .setPositiveButton(tr("حذف", "Delete")) { _, _ -> delete29(v) }.setNegativeButton(android.R.string.cancel, null).show()
+  }
+
+  private fun delete29(v: Video) {
+    try { contentResolver.delete(v.uri, null, null); refreshList() }
+    catch (e: SecurityException) {
+      if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException) ask(e.userAction.actionIntent.intentSender) { delete29(v) } else failed()
+    }
+  }
+
+  private fun rename(v: Video) {
+    val dot = v.name.lastIndexOf('.')
+    val end = if (dot > 0) v.name.substring(dot) else ""
+    val input = EditText(this).apply { setText(v.name.removeSuffix(end)); isSingleLine = true; selectAll() }
+    AlertDialog.Builder(this).setTitle(tr("تغییر نام", "Rename")).setView(input)
+      .setPositiveButton(android.R.string.ok) { _, _ ->
+        val name = input.text.toString().trim()
+        if (name.isEmpty() || name.contains('/') || name + end == v.name) return@setPositiveButton
+        fun apply() {
+          try {
+            val values = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name + end) }
+            if (contentResolver.update(v.uri, values, null, null) > 0) refreshList() else failed()
+          } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT == 29 && e is RecoverableSecurityException) ask(e.userAction.actionIntent.intentSender) { apply() } else failed()
+          }
+        }
+        if (Build.VERSION.SDK_INT >= 30) ask(MediaStore.createWriteRequest(contentResolver, listOf(v.uri)).intentSender) { apply() } else apply()
+      }
+      .setNegativeButton(android.R.string.cancel, null).show()
   }
 
   // a direct address of a video or stream (mp4, mkv, m3u8, rtsp ...)
@@ -300,6 +370,7 @@ class MainActivity : Activity() {
     startActivity(Intent(this, PlayerActivity::class.java).putParcelableArrayListExtra("uris", uris).putExtra("i", i))
 
   override fun onActivityResult(c: Int, r: Int, d: Intent?) {
+    if (c == 3) { val next = pending; pending = null; if (r == RESULT_OK) next?.invoke(); return }
     val u = d?.data ?: return
     runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     play(arrayListOf(u), 0)

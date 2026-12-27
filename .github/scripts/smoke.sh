@@ -84,6 +84,15 @@ for skin in 1 2; do
   adb shell input keyevent 4; sleep 2
   adb shell input tap 540 420; sleep 2
   shot folder$skin
+  if [ $skin = 1 ]; then
+    adb shell input swipe 810 420 810 420 1200; sleep 2
+    shot menu
+    adb shell input keyevent 4; sleep 1
+    adb shell input keyevent 4; sleep 2
+    adb shell input tap 336 228; sleep 1
+    adb shell input text mkv; sleep 3
+    shot search
+  fi
   adb shell am force-stop ir.myplayer
   adb shell am start -W -n ir.myplayer/.PlayerActivity -d file:///sdcard/Movies/test.mkv
   sleep 10
