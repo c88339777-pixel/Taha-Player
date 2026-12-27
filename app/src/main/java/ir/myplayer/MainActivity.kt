@@ -240,8 +240,8 @@ class MainActivity : Activity() {
         }
         val centered = isGrid && inside == null
         val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPaddingRelative(dp(14), dp(4), 0, 0); if (centered) gravity = Gravity.CENTER_HORIZONTAL }
-        col.addView(text(name, 16f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; if (highlight) setTextColor(ACCENT) })
-        col.addView(text(info, 13f).apply { alpha = .6f })
+        col.addView(text(name, 16f).apply { textAlignment = if (centered) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START; maxLines = 2; ellipsize = TextUtils.TruncateAt.END; if (highlight) setTextColor(ACCENT) })
+        col.addView(text(info, 13f).apply { alpha = .6f; textAlignment = if (centered) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START })
         progress?.let { p ->
           col.addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { this.progress = p }, -1, dp(6))
         }
