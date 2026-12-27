@@ -55,5 +55,5 @@ jobs:
             gh release upload "v$VERSION" "XylenPlayer-$VERSION-arm64.apk" --clobber
           else
             gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "مصرف باتری کمتر، گلس نرم‌تر و قوی‌تر بدون پیکسل"
+              --notes "رفع پرش افکت شیشه‌ای، رفع ظاهر شدن دکمه‌ها در تصویر در تصویر، متوقف ماندن فیلم هنگام هماهنگی زیرنویس و رفع دو کرش احتمالی"
           fi
