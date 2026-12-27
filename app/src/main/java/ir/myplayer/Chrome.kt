@@ -122,7 +122,14 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
     // keep the buttons clear of the camera while the video goes under it
     ui.setOnApplyWindowInsetsListener { v, insets ->
       val c = insets.displayCutout
-      v.setPadding(c?.safeInsetLeft ?: 0, c?.safeInsetTop ?: 0, c?.safeInsetRight ?: 0, c?.safeInsetBottom ?: 0)
+      // a camera halfway down a side never meets the top or bottom rows, so those reach the edge;
+      // only a camera near a corner pushes them in
+      val height = a.resources.displayMetrics.heightPixels
+      val middle = c != null && c.boundingRects.all { it.top > height / 4 && it.bottom < height * 3 / 4 }
+      val left = c?.safeInsetLeft ?: 0
+      v.setPadding(if (middle) 0 else left, c?.safeInsetTop ?: 0, if (middle) 0 else c?.safeInsetRight ?: 0, c?.safeInsetBottom ?: 0)
+      (unlock.layoutParams as FrameLayout.LayoutParams).leftMargin = dp(14) + if (middle) left else 0
+      unlock.requestLayout()
       insets
     }
     root.addView(ui)

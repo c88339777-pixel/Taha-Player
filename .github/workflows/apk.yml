@@ -55,5 +55,5 @@ jobs:
             gh release upload "v$VERSION" "XylenPlayer-$VERSION-arm64.apk" --clobber
           else
             gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "ظاهر جدید (سبک MX) در هر سه موتور، پخش لینک اینترنتی، امضای ثابت"
+              --notes "دکمه‌ها تا لبه‌ی صفحه می‌روند و فضای خالی کنار دوربین برداشته شد"
           fi
