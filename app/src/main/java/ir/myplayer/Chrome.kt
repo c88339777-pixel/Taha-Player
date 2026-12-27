@@ -30,7 +30,7 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
   // a dark rounded surface tinted and outlined with the player color
   private fun panel(radius: Int): Drawable = GlassDrawable(backdrop, dp(radius).toFloat(),
     GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(blend(0xE0, 0.20f), blend(0xD0, 0.06f))).apply {
-      cornerRadius = dp(radius).toFloat(); setStroke(dp(1), alpha(ACCENT, 0x80))
+      cornerRadius = dp(radius).toFloat(); setStroke(dp(1), 0x26FFFFFF)
     })
   private fun blend(al: Int, amount: Float): Int {
     fun mix(shift: Int) = (12 + (((ACCENT shr shift) and 0xFF) - 12) * amount).toInt()
@@ -78,9 +78,9 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
     setTypeface(face, Typeface.BOLD); minWidth = dp(48); maxLines = 1; setOnClickListener { act.engine() }
     setTextColor(0xFF0B0F14.toInt()); setShadowLayer(0f, 0f, 0f, 0)
     setPadding(dp(12), 0, dp(12), 0)
-    background = GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(10).toFloat() }
+    background = GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(12).toFloat() }
   }
-  val speedKey: TextView = label("1×", 14f).apply { setTypeface(face, Typeface.BOLD); setTextColor(ACCENT); setOnClickListener { act.speed() } }
+  val speedKey: TextView = label("1×", 14f).apply { setTypeface(face, Typeface.BOLD); setOnClickListener { act.speed() } }
   val cur: TextView = label("0:00", 12f).apply { setTextColor(ACCENT); setTypeface(face, Typeface.BOLD) }
   val dur: TextView = label("0:00", 12f)
   val seek = SeekBar(a).apply {
@@ -102,24 +102,24 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
   // switched on: the icon sits on a disc of the player color
   fun setBackgroundPlay(on: Boolean) {
     backgroundKey.background = if (on) circle(ACCENT) else null
-    icon(backgroundKey, Icon.HEADPHONES, 11, if (on) 0xFF0B0F14.toInt() else ACCENT)
+    icon(backgroundKey, Icon.HEADPHONES, 9, if (on) 0xFF0B0F14.toInt() else Color.WHITE)
   }
 
   init {
     val bar = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL }
-    val back = button(Icon.BACK, a.tr("بازگشت", "Back"), 42, 10, ACCENT, act.back).apply { background = panel(14) }
+    val back = button(Icon.BACK, a.tr("بازگشت", "Back"), 42, 10, run = act.back).apply { background = panel(16) }
     bar.addView(back)
     bar.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
-    val tracks = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL; background = panel(14); setPadding(dp(4), 0, dp(4), 0) }
+    val tracks = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL; background = panel(16); setPadding(dp(4), 0, dp(4), 0) }
     tracks.addView(button(Icon.AUDIO, a.tr("صدا", "Audio"), 42, 10, run = act.audio))
     tracks.addView(button(Icon.SUB, a.tr("زیرنویس", "Subtitle"), 42, 10, run = act.subtitle))
     tracks.addView(engineKey, LinearLayout.LayoutParams(-2, dp(30)).apply { marginStart = dp(4); marginEnd = dp(2) })
     tracks.addView(button(Icon.MORE, a.tr("امکانات", "More"), 42, 10, run = act.more))
     bar.addView(tracks, LinearLayout.LayoutParams(-2, dp(42)))
 
-    val quick = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0); background = panel(22) }
+    val quick = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0); background = panel(16) }
     fun place(row: LinearLayout, v: View) = row.addView(v, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(3); marginEnd = dp(3) })
-    fun round(d: String, what: String, run: () -> Unit) = button(d, what, 40, 9, ACCENT, run)
+    fun round(d: String, what: String, run: () -> Unit) = button(d, what, 40, 9, run = run)
     place(quick, round(Icon.TUNE, a.tr("اکولایزر", "Equalizer"), act.equalizer))
     place(quick, speedKey)
     place(quick, round(Icon.CAMERA, a.tr("عکس", "Screenshot"), act.screenshot))
@@ -148,21 +148,21 @@ class Chrome(private val a: Activity, root: FrameLayout, private val face: Typef
     line.addView(cur); line.addView(seek, LinearLayout.LayoutParams(0, dp(30), 1f)); line.addView(dur)
     val tools = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL }
     fun gap() = tools.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
-    tools.addView(button(Icon.UNLOCK, a.tr("قفل صفحه", "Lock"), 44, 10, ACCENT) { setLocked(true) })
+    tools.addView(button(Icon.UNLOCK, a.tr("قفل صفحه", "Lock"), 44, 10) { setLocked(true) })
     gap()
     tools.addView(button(Icon.PREV, a.tr("قبلی", "Previous"), 48, 13, run = act.previous))
     tools.addView(playButton, LinearLayout.LayoutParams(dp(54), dp(54)).apply { marginStart = dp(20); marginEnd = dp(20) })
     tools.addView(button(Icon.NEXT, a.tr("بعدی", "Next"), 48, 13, run = act.next))
     gap()
-    val fit = button(Icon.FIT, a.tr("اندازه‌ی تصویر", "Picture size"), 44, 10, ACCENT, act.fit)
+    val fit = button(Icon.FIT, a.tr("اندازه‌ی تصویر", "Picture size"), 44, 10, run = act.fit)
     fit.setOnLongClickListener { act.fitLong(); true }
     tools.addView(fit)
-    tools.addView(button(Icon.PIP, a.tr("تصویر در تصویر", "Picture in picture"), 44, 10, ACCENT, act.pip))
-    val deck = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = panel(24); setPadding(dp(14), dp(8), dp(14), dp(6)) }
+    tools.addView(button(Icon.PIP, a.tr("تصویر در تصویر", "Picture in picture"), 44, 10, run = act.pip))
+    val deck = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = panel(20); setPadding(dp(14), dp(8), dp(14), dp(6)) }
     deck.addView(line); deck.addView(tools)
     bottom.addView(deck, LinearLayout.LayoutParams(-1, -2))
 
-    unlock.background = panel(24); unlock.visibility = View.GONE
+    unlock.background = panel(16); unlock.visibility = View.GONE
     unlock.setOnClickListener { setLocked(false) }
 
     ui.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))

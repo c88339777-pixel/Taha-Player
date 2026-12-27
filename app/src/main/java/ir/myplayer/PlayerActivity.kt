@@ -309,6 +309,8 @@ class PlayerActivity : Activity() {
     })
     player.setMediaItems(uris.map { MediaItem.Builder().setUri(it).setMediaId(it.toString()).build() }, intent.getIntExtra("i", 0), 0)
     if (textured) player.setVideoEffects(listOf(Fx))
+    player.repeatMode = intent.getIntExtra("repeat", Player.REPEAT_MODE_OFF)
+    player.shuffleModeEnabled = intent.getBooleanExtra("shuffle", false)
     player.addListener(object : Player.Listener {
       override fun onPlayerError(error: PlaybackException) {
         if (!textured) return showProblem("${error.errorCodeName}\n${error.cause?.message ?: error.message}")
@@ -952,6 +954,7 @@ class PlayerActivity : Activity() {
   private fun restart() {
     save()
     intent.putExtra("i", player.currentMediaItemIndex)
+    intent.putExtra("repeat", player.repeatMode).putExtra("shuffle", player.shuffleModeEnabled)
     recreate()
   }
 

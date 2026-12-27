@@ -33,9 +33,7 @@ class FolderIcon(private val accent: Int, private val count: Int, private val fa
     p.color = -0x1
     p.shader = LinearGradient(0f, h * .24f, w, h, accent, (accent and 0xFFFFFF) or (0x99 shl 24), Shader.TileMode.CLAMP)
     c.drawRoundRect(0f, h * .24f, w, h, r, r, p)
-    p.shader = null; p.color = 0xE60B0F14.toInt()
-    p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create(face, Typeface.BOLD); p.textSize = h * .3f
-    c.drawText("$count", w / 2, h * .72f, p)
+    p.shader = null
   }
   override fun setAlpha(a: Int) {}
   override fun setColorFilter(f: ColorFilter?) {}
@@ -100,14 +98,19 @@ class MainActivity : Activity() {
       override fun afterTextChanged(s: Editable?) { query = s.toString(); show() }
     })
 
-    val chips = LinearLayout(this).apply { setPadding(dp(16), 0, dp(16), dp(12)) }
-    fun chip(d: String, s: String, f: () -> Unit) = chips.addView(text(s, 14f).apply {
-      background = round((ACCENT and 0xFFFFFF) or (0x1F shl 24), 14).apply { setStroke(dp(1), (ACCENT and 0xFFFFFF) or (0x55 shl 24)) }
-      setPadding(dp(14), dp(10), dp(16), dp(10)); gravity = Gravity.CENTER_VERTICAL; compoundDrawablePadding = dp(8)
-      val mark = Icon(d).tint(ACCENT).apply { setBounds(0, 0, dp(18), dp(18)) }
-      setCompoundDrawablesRelative(mark, null, null, null)
+    val chips = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), dp(10)) }
+    var row = LinearLayout(this)
+    fun chip(d: String, s: String, f: () -> Unit) {
+      if (chips.childCount == 0 || row.childCount == 3) { row = LinearLayout(this); chips.addView(row, LinearLayout.LayoutParams(-1, -2)) }
+      row.addView(text(s, 13f).apply {
+      maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+      background = round((ACCENT and 0xFFFFFF) or (0x1F shl 24), 16).apply { setStroke(0, 0) }
+      setPadding(dp(8), dp(10), dp(8), dp(10)); gravity = Gravity.CENTER; compoundDrawablePadding = dp(4)
+      val mark = Icon(d).tint(ACCENT).apply { setBounds(0, 0, dp(20), dp(20)) }
+      setCompoundDrawables(null, mark, null, null)
       setOnClickListener { f() }
-    }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+    }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+    }
     chip(Icon.OPEN, tr("انتخاب فایل", "Open file")) { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) }
     chip(Icon.LINK, tr("پخش لینک", "Play a link")) { openLink() }
     chip(Icon.SORT, tr("مرتب‌سازی", "Sort")) { prefs.edit().putBoolean("byName", !prefs.getBoolean("byName", false)).apply(); show() }
@@ -118,7 +121,7 @@ class MainActivity : Activity() {
     grid = GridView(this).apply { verticalSpacing = dp(6); horizontalSpacing = dp(10); setPadding(dp(16), 0, dp(16), dp(96)); clipToPadding = false }
     root.addView(top)
     root.addView(search)
-    root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
+    root.addView(chips)
     root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
     // the floating button that picks up the last video where it was left
     resume = text(tr("ادامه", "Resume"), 16f).apply {
@@ -223,9 +226,9 @@ class MainActivity : Activity() {
           img.scaleType = ImageView.ScaleType.FIT_XY
           pic.addView(img, FrameLayout.LayoutParams(dp(64), dp(52), Gravity.CENTER))
           val fresh = vids.count { it.added > recent && !prefs.contains(it.uri.toString()) }
-          if (fresh > 0) pic.addView(text("$fresh", 11f).apply {
-            gravity = Gravity.CENTER; setTextColor(Color.WHITE); background = round(0xFFF23F5D.toInt(), 12); setPadding(dp(5), 0, dp(5), 0); minWidth = dp(22)
-          }, FrameLayout.LayoutParams(-2, dp(22), Gravity.TOP or Gravity.END))
+          if (fresh > 0) pic.addView(View(this@MainActivity).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE); setStroke(dp(2), ACCENT) }
+          }, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP or Gravity.END))
           pic.layoutParams = LinearLayout.LayoutParams(if (isGrid) -1 else dp(76), dp(64))
         } else {
           val v = files[i]
@@ -242,7 +245,7 @@ class MainActivity : Activity() {
         val centered = isGrid && inside == null
         val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPaddingRelative(dp(14), dp(4), 0, 0); if (centered) gravity = Gravity.CENTER_HORIZONTAL }
         col.addView(text(name, 16f).apply { textAlignment = if (centered) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START; maxLines = 2; ellipsize = TextUtils.TruncateAt.END; if (highlight) setTextColor(ACCENT) })
-        col.addView(text(info, 13f).apply { alpha = .6f; textAlignment = if (centered) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START })
+        col.addView(text(info, 13f).apply { alpha = .75f; textAlignment = if (centered) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START })
         progress?.let { p ->
           col.addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { this.progress = p }, -1, dp(6))
         }
