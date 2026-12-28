@@ -55,10 +55,11 @@ for url in film.mp4 live.m3u8; do
 done
 
 echo "=== download"
+adb shell pm grant ir.myplayer android.permission.POST_NOTIFICATIONS
 adb shell am start -W -n ir.myplayer/.DownloadsActivity --es add http://10.0.2.2:8000/film.mp4
-sleep 3; adb shell input tap 800 1500; sleep 8
+sleep 11
 shot downloads
-echo "DOWNLOAD source $(md5sum film.mp4 2>/dev/null | cut -d' ' -f1) saved $(adb shell md5sum /sdcard/Movies/Xylen/film.mp4 | cut -d' ' -f1)"
+echo "DOWNLOAD source $(md5sum web/film.mp4 | cut -d' ' -f1) saved $(adb shell md5sum /sdcard/Movies/Xylen/film.mp4 | cut -d' ' -f1)"
 adb shell rm -f /sdcard/Movies/Xylen/film.mp4
 adb shell content call --uri content://media/ --method scan_volume --arg external_primary
 crashes
