@@ -212,6 +212,7 @@ class PlayerActivity : Activity() {
 
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
+    ownBrightness()
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     // draw the video under the selfie camera
     window.attributes = window.attributes.also {
@@ -579,21 +580,13 @@ class PlayerActivity : Activity() {
 
   // swiping past full volume keeps going up to 200%, like MX Player
   private fun changeVolume(audio: AudioManager, up: Boolean) {
-    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-    val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-    if (up && now == max) setBoost((boost + 1.5).coerceAtMost(15.0))
-    else if (!up && boost > 0) setBoost((boost - 1.5).coerceAtLeast(0.0))
-    else audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) 1 else -1, 0)
-    val percent = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max + Math.round(boost / 15 * 100).toInt()
-    showLevel(tr("صدا", "Volume") + "\n$percent%", percent / 200f, true)
+    val n = stepVolume(audio, up, boost) { setBoost(it) }
+    showLevel(tr("صدا", "Volume") + "\n$n / $STEPS", n / (STEPS * 2f), true)
   }
 
   private fun changeBrightness(up: Boolean) {
-    window.attributes = window.attributes.also {
-      val now = if (it.screenBrightness < 0) 0.5f else it.screenBrightness
-      it.screenBrightness = (now + if (up) 0.05f else -0.05f).coerceIn(0.02f, 1f)
-      showLevel(tr("نور", "Brightness") + "\n${(it.screenBrightness * 100).toInt()}%", it.screenBrightness, false)
-    }
+    val n = stepBrightness(up)
+    showLevel(tr("نور", "Brightness") + "\n$n / $STEPS", n / STEPS.toFloat(), false)
   }
 
   override fun onActivityResult(c: Int, r: Int, data: Intent?) {

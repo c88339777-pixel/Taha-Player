@@ -104,6 +104,7 @@ class AltActivity : Activity() {
 
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
+    ownBrightness()
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     window.attributes = window.attributes.also {
       it.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -397,21 +398,13 @@ class AltActivity : Activity() {
   private fun volume(up: Boolean) {
     val fx = effects ?: return
     val audio = getSystemService(AudioManager::class.java)
-    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-    val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-    if (up && now == max) fx.setBoost((fx.boost + 1.5).coerceAtMost(15.0))
-    else if (!up && fx.boost > 0) fx.setBoost((fx.boost - 1.5).coerceAtLeast(0.0))
-    else audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) 1 else -1, 0)
-    val percent = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max + Math.round(fx.boost / 15 * 100).toInt()
-    showLevel(tr("صدا", "Volume") + "\n$percent%", percent / 200f, true)
+    val n = stepVolume(audio, up, fx.boost) { fx.setBoost(it) }
+    showLevel(tr("صدا", "Volume") + "\n$n / $STEPS", n / (STEPS * 2f), true)
   }
 
   private fun brightness(up: Boolean) {
-    window.attributes = window.attributes.also {
-      val now = if (it.screenBrightness < 0) 0.5f else it.screenBrightness
-      it.screenBrightness = (now + if (up) 0.05f else -0.05f).coerceIn(0.02f, 1f)
-      showLevel(tr("نور", "Brightness") + "\n${(it.screenBrightness * 100).toInt()}%", it.screenBrightness, false)
-    }
+    val n = stepBrightness(up)
+    showLevel(tr("نور", "Brightness") + "\n$n / $STEPS", n / STEPS.toFloat(), false)
   }
 
   private fun applyZoom(z: Float) {

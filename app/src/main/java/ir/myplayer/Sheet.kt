@@ -108,3 +108,33 @@ fun android.content.Context.setColorLook(i: Int) {
   val l = LOOKS[i]
   getSharedPreferences("p", 0).edit().putBoolean("enPic", i != 0).putInt("enBr", l[0]).putInt("enCt", l[1]).putInt("enSa", l[2]).putInt("enSh", l[3]).apply()
 }
+
+// volume and brightness both move in 15 equal steps; volume has 15 more of boost above full (1 dB each)
+const val STEPS = 15
+
+fun Activity.stepVolume(audio: android.media.AudioManager, up: Boolean, boost: Double, setBoost: (Double) -> Unit): Int {
+  val stream = android.media.AudioManager.STREAM_MUSIC
+  val max = audio.getStreamMaxVolume(stream)
+  val extra = Math.round(boost).toInt()
+  val now = if (extra > 0) STEPS + extra else Math.round(audio.getStreamVolume(stream) * STEPS / max.toFloat())
+  val next = (now + if (up) 1 else -1).coerceIn(0, STEPS * 2)
+  audio.setStreamVolume(stream, Math.round(minOf(next, STEPS) * max / STEPS.toFloat()), 0)
+  if (next > STEPS || extra > 0) setBoost(maxOf(0, next - STEPS).toDouble())
+  return next
+}
+
+// the player keeps its own brightness and never touches the phone's setting
+fun Activity.ownBrightness() {
+  val step = getSharedPreferences("p", 0).getInt("bright", -1)
+  if (step >= 0) window.attributes = window.attributes.also { it.screenBrightness = maxOf(step / STEPS.toFloat(), 0.01f) }
+}
+
+fun Activity.stepBrightness(up: Boolean): Int {
+  val prefs = getSharedPreferences("p", 0)
+  var now = prefs.getInt("bright", -1)
+  if (now < 0) now = Math.round(android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128).coerceAtMost(255) * STEPS / 255f)
+  val next = (now + if (up) 1 else -1).coerceIn(0, STEPS)
+  prefs.edit().putInt("bright", next).apply()
+  ownBrightness()
+  return next
+}
