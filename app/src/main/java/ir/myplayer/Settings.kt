@@ -148,6 +148,13 @@ class SettingsActivity : Activity() {
     flag(tr("لیکویید گلس", "Liquid glass"), "glass")
     slider(tr("میزان شیشه‌ای بودن", "Glass strength"), 100, prefs.getInt("glassAmount", 70)) { prefs.edit().putInt("glassAmount", it).apply() }
 
+    section(tr("تصویر", "Picture"))
+    var look: TextView? = null
+    val custom = tr("دلخواه", "Custom")
+    look = row(tr("حالت رنگ", "Color mode"), lookNames().getOrNull(colorLook()) ?: custom, null) {
+      options(tr("حالت رنگ", "Color mode"), lookNames(), checked = colorLook()) { setColorLook(it); look?.text = lookNames()[it] }
+    }
+
     section(tr("پخش‌کننده", "Player"))
     number(tr("موتور پخش", "Engine"), "engine", listOf("Exo", "VLC", "MPV"))
     flag(tr("پخش در پس‌زمینه", "Background play"), "bg")

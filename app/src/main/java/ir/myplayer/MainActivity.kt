@@ -44,6 +44,10 @@ class MainActivity : Activity() {
   private val prefs by lazy { getSharedPreferences("p", 0) }
   private var all = listOf<Video>()
   private var folder: String? = null
+  private val chosen = linkedMapOf<Uri, Video>()
+  private lateinit var picks: LinearLayout
+  private lateinit var buttons: LinearLayout
+  private var visible = listOf<Video>()
   private var query = ""
   private var shown = ""
   private lateinit var plus: ImageView
@@ -114,15 +118,29 @@ class MainActivity : Activity() {
       setImageDrawable(Icon("M 12 5 L 12 19 M 5 12 L 19 12").tint(ACCENT)); setPadding(dp(15), dp(15), dp(15), dp(15)); elevation = dp(6).toFloat()
       background = round(mix(0xFF1B212B.toInt(), ACCENT, .18f), 20); contentDescription = tr("باز کردن", "Open")
       setOnClickListener {
-        options(tr("باز کردن", "Open"), listOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link")), listOf(Icon.OPEN, Icon.LINK)) { w ->
-          if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) else openLink()
+        options(tr("باز کردن", "Open"), listOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link"), tr("دانلودها", "Downloads")), listOf(Icon.OPEN, Icon.LINK, "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20")) { w ->
+          if (w == 2) startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
+          else if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) else openLink()
         }
       }
     }
-    val buttons = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+    buttons = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
     buttons.addView(plus, dp(54), dp(54))
     buttons.addView(resume, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
     screen.addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { marginEnd = dp(20); bottomMargin = dp(24) })
+    // shown while several videos are being picked
+    picks = LinearLayout(this).apply { setPadding(dp(8), dp(8), dp(8), dp(8)); elevation = dp(8).toFloat(); visibility = View.GONE
+      background = round(mix(0xFF1B212B.toInt(), ACCENT, .18f), 24) }
+    fun act(d: String, s: String, f: () -> Unit) = picks.addView(text(s, 12f).apply {
+      gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(4), dp(6), dp(4), dp(6))
+      setCompoundDrawables(null, Icon(d).tint(ACCENT).apply { setBounds(0, 0, dp(22), dp(22)) }, null, null)
+      setOnClickListener { f() }
+    }, LinearLayout.LayoutParams(0, -2, 1f))
+    act("M 5 12 L 10 17 L 19 7", tr("همه", "All")) { visible.forEach { chosen[it.uri] = it }; show() }
+    act("M 12 15 L 12 4 M 8 8 L 12 4 L 16 8 M 5 13 L 5 20 L 19 20 L 19 13", tr("اشتراک", "Share")) { shareAll() }
+    act("M 5 7 L 19 7 M 9 7 L 9 4 L 15 4 L 15 7 M 7 7 L 8 20 L 16 20 L 17 7", tr("حذف", "Delete")) { deleteAll() }
+    act("M 7 7 L 17 17 M 17 7 L 7 17", tr("لغو", "Cancel")) { chosen.clear(); show() }
+    screen.addView(picks, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(16), 0, dp(16), dp(20)) })
     setContentView(screen)
     if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(perm), 1)
     if (b == null) offerCrash()
@@ -238,6 +256,11 @@ class MainActivity : Activity() {
     val names = groups.keys.filter { it.contains(query, true) }.sortedBy { it.lowercase() }
     val recent = System.currentTimeMillis() / 1000 - 7 * 86400
     val count = if (folders) names.size else files.size
+    visible = if (folders) emptyList() else files
+    if (folders) chosen.clear()
+    picks.visibility = if (chosen.isEmpty()) View.GONE else View.VISIBLE
+    buttons.visibility = if (chosen.isEmpty()) View.VISIBLE else View.GONE
+    if (chosen.isNotEmpty()) title.text = "${chosen.size} " + tr("انتخاب شده", "selected")
     val state = grid.onSaveInstanceState()
     grid.numColumns = if (!isGrid) 1 else if (folders) 3 else 2
 
@@ -266,6 +289,8 @@ class MainActivity : Activity() {
           val pos = prefs.getLong(v.uri.toString(), 0)
           if (pos > 0 && v.dur > 0) progress = (pos * 100 / v.dur).toInt()
           thumb(c.img, v)
+          val picked = v.uri in chosen
+          c.row.background = round(if (picked) (ACCENT and 0xFFFFFF) or (0x55 shl 24) else 0x1A808C99, 16)
         }
         if (highlight) c.name.setTextColor(ACCENT) else c.name.setTextColor(c.plain)
         c.bar.visibility = if (progress == null) View.GONE else View.VISIBLE
@@ -276,9 +301,10 @@ class MainActivity : Activity() {
     state?.let { grid.onRestoreInstanceState(it) }
     grid.setOnItemClickListener { _, _, i, _ ->
       if (folders) { folder = names[i]; query = ""; show(); grid.setSelection(0); enter(1) }
+      else if (chosen.isNotEmpty()) toggle(files[i])
       else play(ArrayList(files.map { it.uri }), i)
     }
-    grid.setOnItemLongClickListener { _, _, i, _ -> if (folders) false else { menu(files[i]); true } }
+    grid.setOnItemLongClickListener { _, _, i, _ -> if (folders) false else { if (chosen.isEmpty()) menu(files[i]) else toggle(files[i]); true } }
   }
 
   // a folder slides in from the side it was opened toward, and back the other way
@@ -289,16 +315,38 @@ class MainActivity : Activity() {
   }
 
   private fun menu(v: Video) {
-    options(v.name, listOf(tr("اشتراک‌گذاری", "Share"), tr("تغییر نام", "Rename"), tr("مشخصات", "Details"), tr("حذف", "Delete")), listOf(
+    options(v.name, listOf(tr("اشتراک‌گذاری", "Share"), tr("تغییر نام", "Rename"), tr("مشخصات", "Details"), tr("حذف", "Delete"), tr("انتخاب چندتایی", "Select several")), listOf(
       "M 12 15 L 12 4 M 8 8 L 12 4 L 16 8 M 5 13 L 5 20 L 19 20 L 19 13", "M 4 20 L 8 19 L 19 8 L 16 5 L 5 16 Z",
-      "M 12 11 L 12 17 M 12 7 L 12 8 M 4 4 L 20 4 L 20 20 L 4 20 Z", "M 5 7 L 19 7 M 9 7 L 9 4 L 15 4 L 15 7 M 7 7 L 8 20 L 16 20 L 17 7")) { w ->
+      "M 12 11 L 12 17 M 12 7 L 12 8 M 4 4 L 20 4 L 20 20 L 4 20 Z", "M 5 7 L 19 7 M 9 7 L 9 4 L 15 4 L 15 7 M 7 7 L 8 20 L 16 20 L 17 7", "M 5 12 L 10 17 L 19 7")) { w ->
       when (w) {
         0 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/*").putExtra(Intent.EXTRA_STREAM, v.uri)
           .apply { clipData = ClipData.newRawUri(v.name, v.uri) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
         1 -> rename(v)
         2 -> details(v)
-        else -> delete(v)
+        3 -> delete(v)
+        else -> toggle(v)
       }
+    }
+  }
+
+  private fun toggle(v: Video) { if (chosen.remove(v.uri) == null) chosen[v.uri] = v; show() }
+
+  private fun shareAll() {
+    val uris = ArrayList(chosen.keys)
+    val clip = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND_MULTIPLE).setType("video/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+      .apply { clipData = clip }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+  }
+
+  private fun deleteAll() {
+    val list = chosen.values.toList()
+    fun finished() { chosen.clear(); show(); refreshList() }
+    if (Build.VERSION.SDK_INT >= 30) {
+      ask(MediaStore.createDeleteRequest(contentResolver, list.map { it.uri }).intentSender) { finished() }
+      return
+    }
+    sheet(tr("این فیلم‌ها حذف شوند؟", "Delete these videos?") + " (${list.size})") { box, d ->
+      actions(box, d, tr("حذف", "Delete") to { chosen.clear(); list.forEach { delete29(it) }; show() }, tr("انصراف", "Cancel") to {})
     }
   }
 
@@ -380,6 +428,12 @@ class MainActivity : Activity() {
           prefs.edit().putString("lastUrl", address).apply()
           play(arrayListOf(uri), 0)
         } else Toast.makeText(this, tr("آدرس باید با http یا https شروع شود", "The address must start with http or https"), Toast.LENGTH_LONG).show()
+      }, tr("دانلود", "Download") to {
+        val address = input.text.toString().trim()
+        if (Uri.parse(address).scheme?.lowercase() in listOf("http", "https")) {
+          prefs.edit().putString("lastUrl", address).apply()
+          startActivity(Intent(this, DownloadsActivity::class.java).putExtra("add", address))
+        } else Toast.makeText(this, tr("دانلود فقط برای لینک http و https است", "Only http and https can be downloaded"), Toast.LENGTH_LONG).show()
       }, tr("انصراف", "Cancel") to {})
     }
   }
@@ -394,5 +448,5 @@ class MainActivity : Activity() {
     play(arrayListOf(u), 0)
   }
   override fun onDestroy() { super.onDestroy(); pool.shutdownNow() }
-  @Deprecated("back") override fun onBackPressed() { if (folder != null) { folder = null; show(); enter(-1) } else super.onBackPressed() }
+  @Deprecated("back") override fun onBackPressed() { if (chosen.isNotEmpty()) { chosen.clear(); show() } else if (folder != null) { folder = null; show(); enter(-1) } else super.onBackPressed() }
 }

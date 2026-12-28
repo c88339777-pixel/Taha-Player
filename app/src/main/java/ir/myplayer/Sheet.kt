@@ -92,3 +92,19 @@ fun Activity.field(value: String, tip: String = "") = EditText(this).apply {
   highlightColor = (ACCENT and 0xFFFFFF) or (0x55 shl 24)
   selectAll()
 }
+
+// three looks for the picture; natural means no processing at all
+val LOOKS = listOf(intArrayOf(100, 100, 100, 0), intArrayOf(92, 114, 94, 0), intArrayOf(120, 104, 112, 0))
+fun android.content.Context.lookNames() = listOf(tr("طبیعی", "Natural"), tr("سینمایی", "Cinematic"), tr("روشن", "Bright"))
+
+fun android.content.Context.colorLook(): Int {
+  val p = getSharedPreferences("p", 0)
+  if (!p.getBoolean("enPic", false)) return 0
+  val now = intArrayOf(p.getInt("enBr", 110), p.getInt("enCt", 110), p.getInt("enSa", 110))
+  return (1 until LOOKS.size).firstOrNull { LOOKS[it].take(3) == now.toList() } ?: -1
+}
+
+fun android.content.Context.setColorLook(i: Int) {
+  val l = LOOKS[i]
+  getSharedPreferences("p", 0).edit().putBoolean("enPic", i != 0).putInt("enBr", l[0]).putInt("enCt", l[1]).putInt("enSa", l[2]).putInt("enSh", l[3]).apply()
+}

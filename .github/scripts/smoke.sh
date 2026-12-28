@@ -54,6 +54,15 @@ for url in film.mp4 live.m3u8; do
   done
 done
 
+echo "=== download"
+adb shell am start -W -n ir.myplayer/.DownloadsActivity --es add http://10.0.2.2:8000/film.mp4
+sleep 3; adb shell input tap 800 1500; sleep 8
+shot downloads
+echo "DOWNLOAD source $(md5sum film.mp4 2>/dev/null | cut -d' ' -f1) saved $(adb shell md5sum /sdcard/Movies/Xylen/film.mp4 | cut -d' ' -f1)"
+adb shell rm -f /sdcard/Movies/Xylen/film.mp4
+adb shell content call --uri content://media/ --method scan_volume --arg external_primary
+crashes
+
 echo "=== library"
 prefs 0
 adb shell am start -W -n ir.myplayer/.MainActivity
@@ -87,6 +96,8 @@ for skin in 1 2; do
   if [ $skin = 1 ]; then
     adb shell input swipe 810 420 810 420 1200; sleep 2
     shot menu
+    adb shell input tap 540 2227; sleep 2
+    shot select
     adb shell input keyevent 4; sleep 1
     adb shell input keyevent 4; sleep 2
     adb shell input tap 336 228; sleep 1

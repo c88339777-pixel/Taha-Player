@@ -591,6 +591,10 @@ class AltActivity : Activity() {
     panel.slider(tr("مرز خش", "Hiss limit"), 1000, 20000, fx.hiss) { fx.hiss = it; change() }
     panel.slider(tr("بلندی", "Gain"), -12, 24, fx.gain) { fx.gain = it; change() }
     panel.divider()
+    panel.chips(lookNames(), colorLook(), 3) { i ->
+      setColorLook(i)
+      if (kind == "VLC") restart() else { applyPicture(); panel.close() }
+    }
     panel.toggle(tr("بهبود تصویر", "Enhance picture"), prefs.getBoolean("enPic", false)) {
       prefs.edit().putBoolean("enPic", it).apply()
       // VLC needs a different video surface for this

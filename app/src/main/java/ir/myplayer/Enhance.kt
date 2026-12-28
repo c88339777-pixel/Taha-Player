@@ -236,6 +236,11 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
     slider(context.tr("مرز خش", "Hiss limit"), 1000, 20000, audio.hiss) { audio.hiss = it; audio.dirty = true }
     slider(context.tr("بلندی", "Gain"), -12, 24, audio.gain) { audio.gain = it }
     panel.divider()
+    panel.chips(context.lookNames(), context.colorLook(), 3) { i ->
+      context.setColorLook(i)
+      picture = i != 0; bright = LOOKS[i][0]; contrast = LOOKS[i][1]; color = LOOKS[i][2]; sharp = LOOKS[i][3]
+      applyPicture(); show(); switchSurface()
+    }
     panel.toggle(context.tr("بهبود تصویر", "Enhance picture"), picture) { picture = it; applyPicture(); save(); switchSurface() }
     panel.chips(listOf(context.tr("تنظیم خودکار تصویر", "Auto picture")), -1, 1) { autoPicture() }
     slider(context.tr("روشنایی", "Brightness"), 0, 300, bright) { bright = it; applyPicture() }
