@@ -55,5 +55,35 @@ jobs:
             gh release upload "v$VERSION" "XylenPlayer-$VERSION-arm64.apk" --clobber
           else
             gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "دانلودر داخلی چندتکه با توقف و ادامه، انتخاب چند فیلم برای حذف و اشتراک، و سه حالت رنگ تصویر: طبیعی، سینمایی و روشن. صدا و روشنایی ۱۵ مرحله‌ای، و روشنایی جدا برای پلیر."
+              --notes "گزینه‌ی آپدیت در تنظیمات، پشتیبانی از تلویزیون اندروید با کنترل، و نسخه‌ی اول برای ویندوز."
           fi
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - run: dotnet publish windows -c Release -r win-x64 --self-contained -o out
+      - name: starts and stays open
+        shell: pwsh
+        run: |
+          $p = Start-Process out/XylenPlayer.exe -PassThru
+          Start-Sleep 10
+          if ($p.HasExited) { throw "the player closed with code $($p.ExitCode)" }
+          Stop-Process $p
+      - name: zip
+        shell: bash
+        run: |
+          VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          cd out && 7z a -tzip "../XylenPlayer-$VERSION-windows.zip" . > /dev/null
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: '*.zip' }
+      - name: add to the release
+        if: github.ref_name == 'main' || github.ref_name == 'claude/mx-design-pro'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v$VERSION" "XylenPlayer-$VERSION-windows.zip" --clobber

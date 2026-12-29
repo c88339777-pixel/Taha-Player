@@ -327,6 +327,22 @@ class AltActivity : Activity() {
     if (!locked) { chrome.top.fadeIn(-dp(24).toFloat()); chrome.bottom.fadeIn(dp(24).toFloat()) }
   }
   private fun hideUi() = ui.fadeOut()
+
+  override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+    if (e.action != android.view.KeyEvent.ACTION_DOWN || !::ui.isInitialized || !::panel.isInitialized || panel.isOpen || locked) return super.dispatchKeyEvent(e)
+    val shown = ui.visibility == android.view.View.VISIBLE
+    when (e.keyCode) {
+      android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> engine?.let { if (it.playing) it.pause() else it.play() }
+      android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> engine?.let { seekTo(maxOf(0L, it.time + prefs.getInt("step", 10) * 1000L)) }
+      android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> engine?.let { seekTo(maxOf(0L, it.time - prefs.getInt("step", 10) * 1000L)) }
+      android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> if (shown) return super.dispatchKeyEvent(e) else { engine?.let { if (it.playing) it.pause() else it.play() }; poke() }
+      android.view.KeyEvent.KEYCODE_DPAD_LEFT -> if (shown) { poke(); return super.dispatchKeyEvent(e) } else engine?.let { seekTo(maxOf(0L, it.time - prefs.getInt("step", 10) * 1000L)) }
+      android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (shown) { poke(); return super.dispatchKeyEvent(e) } else engine?.let { seekTo(maxOf(0L, it.time + prefs.getInt("step", 10) * 1000L)) }
+      android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_MENU -> { val was = shown; poke(); if (was) return super.dispatchKeyEvent(e) }
+      else -> return super.dispatchKeyEvent(e)
+    }
+    return true
+  }
   private fun poke() { if (isInPictureInPictureMode) return; showUi(); handler.removeCallbacks(hide); handler.postDelayed(hide, 4000) }
 
   private fun toast(s: String) {

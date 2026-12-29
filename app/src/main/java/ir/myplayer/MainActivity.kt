@@ -263,6 +263,7 @@ class MainActivity : Activity() {
     if (chosen.isNotEmpty()) title.text = "${chosen.size} " + tr("انتخاب شده", "selected")
     val state = grid.onSaveInstanceState()
     grid.numColumns = if (!isGrid) 1 else if (folders) 3 else 2
+    if (packageManager.hasSystemFeature("android.software.leanback")) { grid.setDrawSelectorOnTop(true); if (isGrid) grid.numColumns = if (folders) 6 else 4 }
 
     grid.adapter = object : BaseAdapter() {
       override fun getCount() = count

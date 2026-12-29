@@ -183,6 +183,7 @@ class SettingsActivity : Activity() {
     flag(tr("صرفه‌جویی حداکثری (۶۰ هرتز، بدون گلس)", "Maximum saver (60 Hz, no glass)"), "powerMax")
 
     section(tr("عمومی", "General"))
+    row(tr("آپدیت برنامه", "Update the app"), tr("نسخه‌ی ${versionName()}", "Version ${versionName()}"), null) { checkUpdate() }
     row(tr("گزارش آخرین خطا", "Last error report"), null, null) { showCrash() }
     choice(tr("زبان", "Language"), listOf("فارسی", "English"), { if (isFa) 0 else 1 }) { prefs.edit().putString("lang", if (it == 0) "fa" else "en").apply(); recreate() }
   }
