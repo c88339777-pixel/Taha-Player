@@ -12,10 +12,10 @@ shot() { adb exec-out screencap -p > s.png; ffmpeg -loglevel error -y -i s.png -
 key() { adb shell input keyevent $1; sleep ${2:-1}; }
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n ir.myplayer/.MainActivity
 sleep 5; shot tv1
-key DPAD_DOWN; key DPAD_DOWN; shot tv2
-key DPAD_CENTER 4; shot tv3
-key DPAD_DOWN; key DPAD_CENTER 10; shot tv4
+key DPAD_CENTER 4; shot tv2
+key DPAD_CENTER 10; shot tv3
 sleep 6
-key DPAD_CENTER 2; shot tv5
-key DPAD_RIGHT; key DPAD_RIGHT 2; shot tv6
+key DPAD_CENTER 2; shot tv4
+key DPAD_RIGHT; key DPAD_RIGHT 2; shot tv5
+key BACK 2; key BACK 2; shot tv6
 adb logcat -d | grep -A15 "FATAL EXCEPTION" | head -20
