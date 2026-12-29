@@ -138,3 +138,12 @@ fun Activity.stepBrightness(up: Boolean): Int {
   ownBrightness()
   return next
 }
+
+// shows which button a remote is on; a touch screen never sees it
+fun Activity.ringFocus(v: android.view.View) {
+  if (v.isClickable && v.foreground == null) v.foreground = android.graphics.drawable.StateListDrawable().apply {
+    addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
+      setColor((ACCENT and 0xFFFFFF) or (0x55 shl 24)); setStroke(dp(3), Color.WHITE); cornerRadius = dp(14).toFloat() })
+  }
+  if (v is android.view.ViewGroup) for (i in 0 until v.childCount) ringFocus(v.getChildAt(i))
+}

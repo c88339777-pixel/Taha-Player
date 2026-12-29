@@ -15,7 +15,7 @@ sleep 5; shot tv1
 key DPAD_CENTER 4; shot tv2
 key DPAD_CENTER 10; shot tv3
 sleep 6
-key DPAD_CENTER 2; shot tv4
-key DPAD_RIGHT; key DPAD_RIGHT 2; shot tv5
-key BACK 2; key BACK 2; shot tv6
+key DPAD_RIGHT; key DPAD_RIGHT; key DPAD_RIGHT; key DPAD_CENTER 2; shot tv4
+key DPAD_DOWN; key DPAD_RIGHT 1; shot tv5
+key DPAD_RIGHT 1; shot tv6
 adb logcat -d | grep -A15 "FATAL EXCEPTION" | head -20
