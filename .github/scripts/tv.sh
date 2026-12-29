@@ -2,6 +2,7 @@ adb root; sleep 3
 adb install app.apk; echo "install exit $?"
 adb push test.mp4 /sdcard/Movies/test.mp4
 adb shell pm grant ir.myplayer android.permission.READ_MEDIA_VIDEO
+adb shell pm grant ir.myplayer android.permission.READ_EXTERNAL_STORAGE
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell content call --uri content://media/ --method scan_volume --arg external_primary
 adb shell "mkdir -p /data/data/ir.myplayer/shared_prefs && echo '<map><string name=\"lang\">fa</string></map>' > /data/data/ir.myplayer/shared_prefs/p.xml && chown -R \$(stat -c %u:%g /data/data/ir.myplayer) /data/data/ir.myplayer/shared_prefs && restorecon -R /data/data/ir.myplayer"
