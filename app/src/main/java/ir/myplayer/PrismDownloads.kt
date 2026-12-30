@@ -47,7 +47,7 @@ object PrismDownloads {
         list += PrismTask(o.optString("url")).apply {
           id = o.optString("id")
           name = o.optString("name", name)
-          state = o.optString("state", "paused").let { if (it in listOf("running", "probing", "downloading", "finalizing")) "interrupted" else it }
+          state = o.optString("state", "paused").let { if (it in listOf("running", "probing", "downloading", "finalizing", "merging")) "interrupted" else it }
           downloaded = o.optLong("downloaded")
           total = o.optLong("total", -1L)
           speed = 0
@@ -105,7 +105,7 @@ object PrismDownloads {
 
   fun start(context: Context, task: PrismTask) {
     load(context)
-    if (task.state in listOf("probing", "downloading", "finalizing", "running")) return
+    if (task.state in listOf("probing", "downloading", "finalizing", "merging", "running")) return
     val id = if (task.resumeJson.isNotBlank()) {
       val result = PrismNative.nativeResume(task.url, PrismNative.downloadDirectory(app).absolutePath, task.resumeJson)
       check(!result.startsWith("ERR:")) { result.removePrefix("ERR:") }
@@ -122,7 +122,7 @@ object PrismDownloads {
   }
 
   fun pause(task: PrismTask) {
-    if (task.id.isBlank() || task.state !in listOf("probing", "downloading", "finalizing", "running")) return
+    if (task.id.isBlank() || task.state !in listOf("probing", "downloading", "finalizing", "merging", "running")) return
     val result = PrismNative.nativePause(task.id)
     check(!result.startsWith("ERR:")) { result.removePrefix("ERR:") }
     task.resumeJson = result
@@ -143,7 +143,7 @@ object PrismDownloads {
   fun updateSnapshots(context: Context) {
     load(context)
     if (!PrismNative.available) return
-    list.filter { it.id.isNotBlank() && it.state in listOf("probing", "downloading", "finalizing", "running") }.forEach { t ->
+    list.filter { it.id.isNotBlank() && it.state in listOf("probing", "downloading", "finalizing", "merging", "running") }.forEach { t ->
       runCatching {
         val raw = PrismNative.nativeProgress(t.id)
         if (raw.startsWith("ERR:")) throw IllegalStateException(raw.removePrefix("ERR:"))
@@ -211,7 +211,7 @@ object PrismDownloads {
   fun tick(context: Context) {
     updateSnapshots(context)
     val now = System.currentTimeMillis()
-    list.filter { it.state in listOf("probing", "downloading", "finalizing") && it.id.isNotBlank() && !it.checkpointing && now - it.lastCheckpoint > 5000 }.forEach { t ->
+    list.filter { it.state in listOf("probing", "downloading", "finalizing", "merging") && it.id.isNotBlank() && !it.checkpointing && now - it.lastCheckpoint > 5000 }.forEach { t ->
       t.checkpointing = true
       Thread {
         try {
@@ -225,8 +225,8 @@ object PrismDownloads {
   }
 
   fun hasRunning(): Boolean = list.any { it.state in listOf("probing", "downloading", "finalizing", "running", "importing") }
-  fun runningSpeed(): Long = list.filter { it.state in listOf("probing", "downloading", "finalizing", "running") }.sumOf { it.speed }
-  fun runningName(): String = list.firstOrNull { it.state in listOf("probing", "downloading", "finalizing", "running") }?.name ?: "Prism"
+  fun runningSpeed(): Long = list.filter { it.state in listOf("probing", "downloading", "finalizing", "merging", "running") }.sumOf { it.speed }
+  fun runningName(): String = list.firstOrNull { it.state in listOf("probing", "downloading", "finalizing", "merging", "running") }?.name ?: "Prism"
   fun size(n: Long): String = Downloads.size(n)
 
   private fun startService() {
