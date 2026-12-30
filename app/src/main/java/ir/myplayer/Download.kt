@@ -264,11 +264,11 @@ class DownloadService : Service() {
     Downloads.load(this)
     PrismDownloads.load(this)
     getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("dl", tr("دانلود", "Downloads"), NotificationManager.IMPORTANCE_LOW))
-    PrismDownloads.recover(this)
     startForeground(1, notice(Downloads.list.filter { it.state == "running" }))
+    PrismDownloads.recover(this)
     if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xylen:dl").apply { acquire(6 * 3600_000L) }
     handler.removeCallbacks(tick); handler.postDelayed(tick, 500)
     return START_STICKY
   }
-  override fun onDestroy() { handler.removeCallbacks(tick); lock?.let { if (it.isHeld) it.release() }; Downloads.save() }
+  override fun onDestroy() { handler.removeCallbacks(tick); lock?.let { if (it.isHeld) it.release() }; Downloads.save(); PrismDownloads.save() }
 }
