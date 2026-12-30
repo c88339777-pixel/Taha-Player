@@ -129,6 +129,7 @@ class DownloadsActivity : Activity() {
       col.addView(name); col.addView(bar, -1, dp(12)); col.addView(info)
       card.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
       when (t.state) {
+        "importing" -> { }
         "probing", "downloading", "finalizing", "running" -> card.addView(button("M 9 6 L 9 18 M 15 6 L 15 18", tr("توقف", "Pause")) {
           runCatching { PrismDownloads.pause(t); refresh() }.onFailure { Toast.makeText(this, it.message, Toast.LENGTH_LONG).show() }
         }, dp(48), dp(48))
