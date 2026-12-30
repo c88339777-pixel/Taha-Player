@@ -130,7 +130,7 @@ class DownloadsActivity : Activity() {
       card.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
       when (t.state) {
         "importing" -> { }
-        "probing", "downloading", "finalizing", "running" -> card.addView(button("M 9 6 L 9 18 M 15 6 L 15 18", tr("توقف", "Pause")) {
+        "probing", "downloading", "finalizing", "merging", "running" -> card.addView(button("M 9 6 L 9 18 M 15 6 L 15 18", tr("توقف", "Pause")) {
           runCatching { PrismDownloads.pause(t); refresh() }.onFailure { Toast.makeText(this, it.message ?: "Prism error", Toast.LENGTH_LONG).show() }
         }, dp(48), dp(48))
         "done" -> card.addView(button("M 8 5 L 19 12 L 8 19 Z", tr("پخش", "Play")) { play(t) }, dp(48), dp(48))
@@ -147,11 +147,12 @@ class DownloadsActivity : Activity() {
       live += {
         name.text = "PRISM  •  " + t.name
         val percent = if (t.total > 0) (t.downloaded * 100 / t.total).toInt().coerceIn(0, 100) else 0
-        bar.isIndeterminate = t.state in listOf("probing", "downloading", "finalizing") && t.total <= 0
+        bar.isIndeterminate = t.state in listOf("probing", "downloading", "finalizing", "merging") && t.total <= 0
         bar.progress = if (t.state == "done") 100 else percent
         info.text = when (t.state) {
           "done" -> Downloads.size(t.total.coerceAtLeast(t.downloaded)) + "  •  " + tr("تمام شد", "Finished")
           "importing" -> tr("در حال انتقال به پوشهٔ دانلودها…", "Saving to Downloads…")
+          "merging" -> tr("در حال نهایی‌سازی فایل…", "Finalizing file…")
           "error", "failed" -> t.error
           else -> Downloads.size(t.downloaded) + (if (t.total > 0) " / " + Downloads.size(t.total) + "  •  $percent٪" else "") +
             "  •  " + (if (t.speed > 0) Downloads.size(t.speed) + "/s" else tr("متوقف", "Paused"))
