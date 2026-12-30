@@ -176,6 +176,7 @@ object PrismDownloads {
   }
 
   private fun importCompleted(task: PrismTask) {
+    var pending: Uri? = null
     try {
       val source = File(task.path)
       check(source.isFile) { "Downloaded file not found" }
@@ -187,14 +188,17 @@ object PrismDownloads {
         put(MediaStore.MediaColumns.RELATIVE_PATH, (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_DOWNLOADS) + "/Xylen")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
       }
-      val uri = app.contentResolver.insert(collection, values) ?: error("Could not add file to Downloads")
-      app.contentResolver.openOutputStream(uri, "w")!!.use { out -> source.inputStream().use { it.copyTo(out) } }
-      app.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-      task.uri = uri.toString()
+      pending = app.contentResolver.insert(collection, values) ?: error("Could not add file to Downloads")
+      app.contentResolver.openOutputStream(pending!!, "w")!!.use { out -> source.inputStream().use { it.copyTo(out) } }
+      app.contentResolver.update(pending!!, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+      task.uri = pending.toString()
       task.state = "done"
       task.speed = 0
+      source.delete()
+      task.path = ""
       save()
     } catch (e: Exception) {
+      pending?.let { runCatching { app.contentResolver.delete(it, null, null) } }
       task.state = "error"
       task.error = e.message ?: "Could not import completed file"
     } finally {
