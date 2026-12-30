@@ -29,13 +29,15 @@ class PrismTask(val url: String) {
   @Volatile var lastCheckpoint = 0L
   @Volatile var checkpointing = false
   @Volatile var importing = false
+  // the engine finished; only copying into the gallery may still be pending
+  @Volatile var finished = false
 }
 
 object PrismDownloads {
   val list = CopyOnWriteArrayList<PrismTask>()
   private var loaded = false
   private lateinit var app: Context
-  private val guard = Any()
+  private val active = listOf("probing", "downloading", "finalizing", "merging", "running")
 
   @Synchronized fun load(context: Context) {
     app = context.applicationContext
@@ -51,7 +53,7 @@ object PrismDownloads {
           id = o.optString("id")
           connections = o.optInt("connections", 8).coerceIn(1, 32)
           name = o.optString("name", name)
-          state = o.optString("state", "paused").let { if (it in listOf("running", "probing", "downloading", "finalizing", "merging")) "interrupted" else it }
+          state = o.optString("state", "paused").let { if (it in active) "interrupted" else it }
           downloaded = o.optLong("downloaded")
           total = o.optLong("total", -1L)
           speed = 0
@@ -60,6 +62,7 @@ object PrismDownloads {
           uri = o.optString("uri")
           mime = o.optString("mime", mime)
           error = o.optString("error")
+          finished = o.optBoolean("finished")
         }
       }
     }
@@ -72,7 +75,7 @@ object PrismDownloads {
       array.put(JSONObject().put("url", t.url).put("id", t.id).put("name", t.name).put("connections", t.connections)
         .put("state", t.state).put("downloaded", t.downloaded).put("total", t.total)
         .put("resumeJson", t.resumeJson).put("path", t.path).put("uri", t.uri)
-        .put("mime", t.mime).put("error", t.error))
+        .put("mime", t.mime).put("error", t.error).put("finished", t.finished))
     }
     runCatching {
       val target = File(app.filesDir, "prism-downloads.json")
@@ -101,16 +104,22 @@ object PrismDownloads {
     list.filter { it.state == "interrupted" }.forEach { t ->
       runCatching { start(context, t); resumed = true }.onFailure { t.state = "error"; t.error = it.message ?: "Resume failed" }
     }
-    list.filter { it.state == "importing" && it.path.isNotBlank() && it.uri.isBlank() }.forEach { t ->
-      if (!t.importing) { t.importing = true; Thread { importCompleted(t) }.start() }
-    }
+    list.filter { it.state == "importing" && it.path.isNotBlank() && it.uri.isBlank() }.forEach { importAsync(it) }
     if (resumed) startService()
     save()
   }
 
   fun start(context: Context, task: PrismTask) {
     load(context)
-    if (task.state in listOf("probing", "downloading", "finalizing", "merging", "running")) return
+    if (task.state in active) return
+    // a failed gallery copy is retried without downloading the file again
+    if (task.finished && task.uri.isBlank() && task.path.isNotBlank() && File(task.path).isFile) {
+      task.error = ""
+      task.state = "importing"
+      importAsync(task)
+      startService()
+      return
+    }
     val id = if (task.resumeJson.isNotBlank()) {
       val result = PrismNative.nativeResume(task.url, PrismNative.downloadDirectory(app).absolutePath, task.resumeJson, task.connections)
       check(!result.startsWith("ERR:")) { result.removePrefix("ERR:") }
@@ -118,8 +127,9 @@ object PrismDownloads {
     } else {
       PrismNative.start(app, task.url, task.connections)
     }
+    // resumeJson is kept until the next checkpoint, so an early app kill does not lose progress
     task.id = id
-    task.resumeJson = ""
+    task.finished = false
     task.state = "probing"
     task.error = ""
     save()
@@ -127,11 +137,11 @@ object PrismDownloads {
   }
 
   fun pause(task: PrismTask) {
-    if (task.id.isBlank() || task.state !in listOf("probing", "downloading", "finalizing", "merging", "running")) return
+    if (task.id.isBlank() || task.state !in active) return
     val result = PrismNative.nativePause(task.id)
     check(!result.startsWith("ERR:")) { result.removePrefix("ERR:") }
-    task.resumeJson = result
     task.state = "paused"
+    if (result.isNotBlank()) task.resumeJson = result
     task.speed = 0
     task.activeConnections = 0
     save()
@@ -149,12 +159,12 @@ object PrismDownloads {
   fun updateSnapshots(context: Context) {
     load(context)
     if (!PrismNative.available) return
-    list.filter { it.id.isNotBlank() && it.state in listOf("probing", "downloading", "finalizing", "merging", "running") }.forEach { t ->
+    list.filter { it.id.isNotBlank() && it.state in active }.forEach { t ->
       runCatching {
         val raw = PrismNative.nativeProgress(t.id)
         if (raw.startsWith("ERR:")) throw IllegalStateException(raw.removePrefix("ERR:"))
         val o = JSONObject(raw)
-        if (o.has("error")) throw IllegalStateException(o.optString("error"))
+        if (o.has("error") && !o.isNull("error")) throw IllegalStateException(o.optString("error"))
         t.state = o.optString("state", t.state)
         t.downloaded = o.optLong("downloaded")
         t.total = if (o.isNull("total")) -1L else o.optLong("total", -1L)
@@ -167,11 +177,9 @@ object PrismDownloads {
         t.mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: t.mime
         when (t.state) {
           "completed" -> {
+            t.finished = true
             t.state = "importing"
-            if (!t.importing && t.uri.isBlank()) {
-              t.importing = true
-              Thread { importCompleted(t) }.start()
-            }
+            if (t.uri.isBlank()) importAsync(t)
           }
           "failed" -> { t.error = "Prism download failed"; t.speed = 0 }
           "cancelled" -> { t.state = "paused"; t.speed = 0 }
@@ -181,6 +189,12 @@ object PrismDownloads {
       }
     }
     save()
+  }
+
+  @Synchronized private fun importAsync(task: PrismTask) {
+    if (task.importing) return
+    task.importing = true
+    Thread { importCompleted(task) }.start()
   }
 
   private fun importCompleted(task: PrismTask) {
@@ -205,7 +219,6 @@ object PrismDownloads {
       task.speed = 0
       source.delete()
       task.path = ""
-      save()
     } catch (e: Exception) {
       pending?.let { runCatching { app.contentResolver.delete(it, null, null) } }
       task.state = "error"
@@ -219,12 +232,13 @@ object PrismDownloads {
   fun tick(context: Context) {
     updateSnapshots(context)
     val now = System.currentTimeMillis()
-    list.filter { it.state in listOf("probing", "downloading", "finalizing", "merging") && it.id.isNotBlank() && !it.checkpointing && now - it.lastCheckpoint > 5000 }.forEach { t ->
+    list.filter { it.state in active && it.id.isNotBlank() && !it.checkpointing && now - it.lastCheckpoint > 5000 }.forEach { t ->
       t.checkpointing = true
       Thread {
         try {
           val saved = PrismNative.nativeCheckpoint(t.id)
-          if (!saved.startsWith("ERR:") && saved.isNotBlank()) t.resumeJson = saved
+          // a late checkpoint must not overwrite the newer state saved by pause
+          if (t.state in active && !saved.startsWith("ERR:") && saved.isNotBlank()) t.resumeJson = saved
           t.lastCheckpoint = System.currentTimeMillis()
           save()
         } finally { t.checkpointing = false }
@@ -232,9 +246,9 @@ object PrismDownloads {
     }
   }
 
-  fun hasRunning(): Boolean = list.any { it.state in listOf("probing", "downloading", "finalizing", "running", "importing") }
-  fun runningSpeed(): Long = list.filter { it.state in listOf("probing", "downloading", "finalizing", "merging", "running") }.sumOf { it.speed }
-  fun runningName(): String = list.firstOrNull { it.state in listOf("probing", "downloading", "finalizing", "merging", "running") }?.name ?: "Prism"
+  fun hasRunning(): Boolean = list.any { it.state in active || it.state == "importing" }
+  fun runningSpeed(): Long = list.filter { it.state in active }.sumOf { it.speed }
+  fun runningName(): String = list.firstOrNull { it.state in active }?.name ?: "Prism"
   fun size(n: Long): String = Downloads.size(n)
 
   private fun startService() {
