@@ -82,9 +82,10 @@ pub extern "system" fn Java_ir_myplayer_PrismNative_nativePause(
 ) -> jstring {
     let result = (|| -> Result<String, String> {
         let id = string(&mut env, id)?;
-        let handle = jobs().lock().map_err(|e| e.to_string())?.get(&id).cloned().ok_or("Download not found")?;
+        let mut map = jobs().lock().map_err(|e| e.to_string())?;
+        let handle = map.get(&id).ok_or("Download not found")?;
         let state = runtime().block_on(handle.pause());
-        jobs().lock().map_err(|e| e.to_string())?.remove(&id);
+        map.remove(&id);
         Ok(state.map(|s| s.to_json()).unwrap_or_default())
     })();
     output(&mut env, result.unwrap_or_else(error))
@@ -120,7 +121,8 @@ pub extern "system" fn Java_ir_myplayer_PrismNative_nativeCheckpoint(
 ) -> jstring {
     let result = (|| -> Result<String, String> {
         let id = string(&mut env, id)?;
-        let handle = jobs().lock().map_err(|e| e.to_string())?.get(&id).cloned().ok_or("Download not found")?;
+        let map = jobs().lock().map_err(|e| e.to_string())?;
+        let handle = map.get(&id).ok_or("Download not found")?;
         let state = runtime().block_on(handle.checkpoint());
         Ok(state.map(|s| s.to_json()).unwrap_or_default())
     })();
