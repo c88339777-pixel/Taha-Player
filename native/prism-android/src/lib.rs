@@ -43,7 +43,7 @@ fn write_string(env: &mut Env<'_>, value: String) -> jni::errors::Result<jstring
 }
 
 fn error(value: impl ToString) -> String {
-    format!("ERR:{}", value)
+    format!("ERR:{}", value.to_string())
 }
 
 #[no_mangle]
@@ -64,14 +64,7 @@ pub extern "system" fn Java_ir_myplayer_PrismNative_nativeInit<'local>(
                     let _ = jobs();
                     Ok(JNI_TRUE)
                 }
-                Ok(Err(e)) => {
-                    let _ = env.throw_new("java/lang/IllegalStateException", e.to_string());
-                    Ok(JNI_FALSE)
-                }
-                Err(_) => {
-                    let _ = env.throw_new("java/lang/IllegalStateException", "Prism TLS initialization panicked");
-                    Ok(JNI_FALSE)
-                }
+                Ok(Err(_)) | Err(_) => Ok(JNI_FALSE)
             }
         })
         .resolve::<ThrowRuntimeExAndDefault>()
