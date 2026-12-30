@@ -48,11 +48,24 @@ class DownloadsActivity : Activity() {
           listOf(tr("دانلودر فعلی Xylen", "Xylen downloader"), "Prism Engine"))
       }
       box.addView(engine, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
+      val prismConnections = Spinner(this).apply {
+        adapter = ArrayAdapter(this@DownloadsActivity, android.R.layout.simple_spinner_dropdown_item, listOf("8", "16", "32"))
+        setSelection(0)
+        visibility = View.GONE
+      }
+      box.addView(prismConnections, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
+      engine.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+          prismConnections.visibility = if (position == 1) View.VISIBLE else View.GONE
+        }
+      }
       actions(box, d, tr("دانلود", "Download") to {
         val address = input.text.toString().trim()
         if (Uri.parse(address).scheme?.lowercase() in listOf("http", "https")) {
           runCatching {
-            if (engine.selectedItemPosition == 1) PrismDownloads.add(this, address) else Downloads.add(this, address)
+            if (engine.selectedItemPosition == 1) PrismDownloads.add(this, address, prismConnections.selectedItem.toString().toInt())
+            else Downloads.add(this, address)
             refresh()
           }.onFailure { Toast.makeText(this, it.message ?: "Download error", Toast.LENGTH_LONG).show() }
         } else Toast.makeText(this, tr("آدرس باید با http یا https شروع شود", "The address must start with http or https"), Toast.LENGTH_LONG).show()
