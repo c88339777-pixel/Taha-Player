@@ -97,13 +97,32 @@ pub extern "system" fn Java_ir_myplayer_PrismNative_nativeResume(
     let result = (|| -> Result<String, String> {
         let raw = string(&mut env, url)?;
         let dir = PathBuf::from(string(&mut env, directory)?);
-        let saved = ResumeState::from_json(&string(&mut env, resume_json)?).map_err(|e| e.to_string())?;
+        let saved_text = string(&mut env, resume_json)?;
+        let saved = if saved_text.trim().is_empty() {
+            None
+        } else {
+            Some(ResumeState::from_json(&saved_text).map_err(|e| e.to_string())?)
+        };
         let parsed = Url::parse(&raw).map_err(|e| e.to_string())?;
         let request = DownloadRequest::new(parsed, dir);
-        let handle = runtime().block_on(async { engine().start(request, Some(saved), vec![]) });
+        let handle = runtime().block_on(async { engine().start(request, saved, vec![]) });
         let id = handle.id().to_string();
         jobs().lock().map_err(|e| e.to_string())?.insert(id.clone(), handle);
         Ok(id)
+    })();
+    output(&mut env, result.unwrap_or_else(error))
+}
+
+
+#[no_mangle]
+pub extern "system" fn Java_ir_myplayer_PrismNative_nativeCheckpoint(
+    mut env: JNIEnv, _class: JClass, id: JString,
+) -> jstring {
+    let result = (|| -> Result<String, String> {
+        let id = string(&mut env, id)?;
+        let handle = jobs().lock().map_err(|e| e.to_string())?.get(&id).cloned().ok_or("Download not found")?;
+        let state = runtime().block_on(handle.checkpoint());
+        Ok(state.map(|s| s.to_json()).unwrap_or_default())
     })();
     output(&mut env, result.unwrap_or_else(error))
 }
