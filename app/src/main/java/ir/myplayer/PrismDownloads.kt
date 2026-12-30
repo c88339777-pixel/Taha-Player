@@ -13,6 +13,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class PrismTask(val url: String) {
   @Volatile var id = ""
+  @Volatile var connections = 8
   @Volatile var name = "Prism download"
   @Volatile var state = "paused"
   @Volatile var downloaded = 0L
@@ -48,6 +49,7 @@ object PrismDownloads {
         val o = array.getJSONObject(i)
         list += PrismTask(o.optString("url")).apply {
           id = o.optString("id")
+          connections = o.optInt("connections", 8).coerceIn(1, 32)
           name = o.optString("name", name)
           state = o.optString("state", "paused").let { if (it in listOf("running", "probing", "downloading", "finalizing", "merging")) "interrupted" else it }
           downloaded = o.optLong("downloaded")
@@ -67,7 +69,7 @@ object PrismDownloads {
     if (!::app.isInitialized) return
     val array = JSONArray()
     list.forEach { t ->
-      array.put(JSONObject().put("url", t.url).put("id", t.id).put("name", t.name)
+      array.put(JSONObject().put("url", t.url).put("id", t.id).put("name", t.name).put("connections", t.connections)
         .put("state", t.state).put("downloaded", t.downloaded).put("total", t.total)
         .put("resumeJson", t.resumeJson).put("path", t.path).put("uri", t.uri)
         .put("mime", t.mime).put("error", t.error))
@@ -80,11 +82,12 @@ object PrismDownloads {
     }
   }
 
-  fun add(context: Context, url: String) {
+  fun add(context: Context, url: String, connections: Int = 8) {
     load(context)
     check(PrismNative.available) { "Prism is not available on this device" }
     val task = PrismTask(url)
-    task.id = PrismNative.start(app, url)
+    task.connections = connections.coerceIn(1, 32)
+    task.id = PrismNative.start(app, url, task.connections)
     task.state = "probing"
     list.add(0, task)
     save()
@@ -109,11 +112,11 @@ object PrismDownloads {
     load(context)
     if (task.state in listOf("probing", "downloading", "finalizing", "merging", "running")) return
     val id = if (task.resumeJson.isNotBlank()) {
-      val result = PrismNative.nativeResume(task.url, PrismNative.downloadDirectory(app).absolutePath, task.resumeJson)
+      val result = PrismNative.nativeResume(task.url, PrismNative.downloadDirectory(app).absolutePath, task.resumeJson, task.connections)
       check(!result.startsWith("ERR:")) { result.removePrefix("ERR:") }
       result
     } else {
-      PrismNative.start(app, task.url)
+      PrismNative.start(app, task.url, task.connections)
     }
     task.id = id
     task.resumeJson = ""
