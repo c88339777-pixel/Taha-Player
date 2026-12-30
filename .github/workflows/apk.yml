@@ -21,7 +21,8 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           cargo install cargo-ndk --locked
       - name: build embedded Prism engine
-        run: cargo ndk -t arm64-v8a -o app/src/main/jniLibs build --manifest-path native/prism-android/Cargo.toml --release
+        working-directory: native/prism-android
+        run: cargo ndk -t arm64-v8a -o ../../app/src/main/jniLibs build --release
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
