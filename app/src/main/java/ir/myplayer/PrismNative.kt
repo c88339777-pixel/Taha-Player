@@ -26,6 +26,7 @@ object PrismNative {
   external fun nativeInit(context: Context): Boolean
   external fun nativeStart(url: String, directory: String): String
   external fun nativeProgress(id: String): String
+  external fun nativeCheckpoint(id: String): String
   external fun nativePause(id: String): String
   external fun nativeResume(url: String, directory: String, resumeJson: String): String
   external fun nativeCancel(id: String, deleteFile: Boolean): Boolean
