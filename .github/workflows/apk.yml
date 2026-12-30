@@ -55,7 +55,55 @@ jobs:
       - name: check contents
         run: |
           ls -l *.apk
-          unzip -l "XylenPlayer-$VERSION.apk" | grep '\.so$'
+          unzip -l "XylenPlayer-$VERSION.apk" | grep '\.so && unzip -o -q "XylenPlayer-$VERSION.apk" 'lib/arm64-v8a/libc++_shared.so' -d /tmp/a
+          unzip -o -q "$(find ~/.gradle -name 'libmpv-0.5.1.aar' | head -1)" 'jni/arm64-v8a/libc++_shared.so' -d /tmp/a
+          ls -l /tmp/a/lib/arm64-v8a/libc++_shared.so /tmp/a/jni/arm64-v8a/libc++_shared.so
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: '*.apk' }
+      - name: publish release
+        if: github.ref_name == 'main' || github.ref_name == 'claude/mx-design-pro'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            # a published file is left alone: only missing ones are added
+            gh release upload "v$VERSION" "XylenPlayer-$VERSION-arm64.apk" --clobber
+          else
+            gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
+              --notes "رفع ایراد تلویزیون: حالا با کنترل می‌شود پوشه‌ها و فیلم‌ها را انتخاب کرد. دکمه‌ی انتخاب‌شده در صفحه‌ی پخش هم مشخص است."
+          fi
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - run: dotnet publish windows -c Release -r win-x64 --self-contained -o out
+      - name: starts and stays open
+        shell: pwsh
+        run: |
+          $p = Start-Process out/XylenPlayer.exe -PassThru
+          Start-Sleep 10
+          if ($p.HasExited) { throw "the player closed with code $($p.ExitCode)" }
+          Stop-Process $p
+      - name: zip
+        shell: bash
+        run: |
+          VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          cd out && 7z a -tzip "../XylenPlayer-$VERSION-windows.zip" . > /dev/null
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: '*.zip' }
+      - name: add to the release
+        if: github.ref_name == 'main' || github.ref_name == 'claude/mx-design-pro'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v$VERSION" "XylenPlayer-$VERSION-windows.zip" --clobber
+
+          unzip -l "XylenPlayer-$VERSION-arm64.apk" | grep -q 'lib/arm64-v8a/libxylen_prism.so'
           mkdir -p /tmp/a && unzip -o -q "XylenPlayer-$VERSION.apk" 'lib/arm64-v8a/libc++_shared.so' -d /tmp/a
           unzip -o -q "$(find ~/.gradle -name 'libmpv-0.5.1.aar' | head -1)" 'jni/arm64-v8a/libc++_shared.so' -d /tmp/a
           ls -l /tmp/a/lib/arm64-v8a/libc++_shared.so /tmp/a/jni/arm64-v8a/libc++_shared.so
