@@ -263,8 +263,8 @@ class DownloadService : Service() {
   override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
     Downloads.load(this)
     PrismDownloads.load(this)
-    PrismDownloads.recover(this)
-    getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("dl", tr("دانلود", "Downloads"), NotificationManager.IMPORTANCE_LOW))
+    getSystemService(NotificationManager::class.java).createNotificationChannel
+    PrismDownloads.recover(this)(NotificationChannel("dl", tr("دانلود", "Downloads"), NotificationManager.IMPORTANCE_LOW))
     startForeground(1, notice(Downloads.list.filter { it.state == "running" }))
     if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xylen:dl").apply { acquire(6 * 3600_000L) }
     handler.removeCallbacks(tick); handler.postDelayed(tick, 500)
