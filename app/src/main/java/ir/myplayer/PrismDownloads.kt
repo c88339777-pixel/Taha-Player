@@ -18,6 +18,8 @@ class PrismTask(val url: String) {
   @Volatile var downloaded = 0L
   @Volatile var total = -1L
   @Volatile var speed = 0L
+  @Volatile var activeConnections = 0
+  @Volatile var targetConnections = 0
   @Volatile var resumeJson = ""
   @Volatile var path = ""
   @Volatile var uri = ""
@@ -128,6 +130,7 @@ object PrismDownloads {
     task.resumeJson = result
     task.state = "paused"
     task.speed = 0
+    task.activeConnections = 0
     save()
   }
 
@@ -153,6 +156,8 @@ object PrismDownloads {
         t.downloaded = o.optLong("downloaded")
         t.total = if (o.isNull("total")) -1L else o.optLong("total", -1L)
         t.speed = o.optLong("speed")
+        t.activeConnections = o.optInt("active_connections")
+        t.targetConnections = o.optInt("target_connections")
         if (!o.isNull("path")) t.path = o.optString("path")
         if (!o.isNull("file_name")) t.name = o.optString("file_name")
         val ext = t.name.substringAfterLast('.', "").lowercase()
