@@ -15,6 +15,8 @@ import java.io.File
 class App : Application() {
   override fun onCreate() {
     super.onCreate()
+    // Initialize Prism's Android TLS verifier and embedded Rust engine.
+    PrismNative.initialize(this)
     val before = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { t, e ->
       runCatching { File(filesDir, "crash.txt").writeText(header() + e.stackTraceToString().take(12000)) }
