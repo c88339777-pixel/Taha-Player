@@ -131,7 +131,7 @@ class DownloadsActivity : Activity() {
       when (t.state) {
         "importing" -> { }
         "probing", "downloading", "finalizing", "running" -> card.addView(button("M 9 6 L 9 18 M 15 6 L 15 18", tr("توقف", "Pause")) {
-          runCatching { PrismDownloads.pause(t); refresh() }.onFailure { Toast.makeText(this, it.message, Toast.LENGTH_LONG).show() }
+          runCatching { PrismDownloads.pause(t); refresh() }.onFailure { Toast.makeText(this, it.message ?: "Prism error", Toast.LENGTH_LONG).show() }
         }, dp(48), dp(48))
         "done" -> card.addView(button("M 8 5 L 19 12 L 8 19 Z", tr("پخش", "Play")) { play(t) }, dp(48), dp(48))
         else -> card.addView(button("M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20", tr("ادامه", "Resume")) {
