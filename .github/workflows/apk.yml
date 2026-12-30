@@ -55,7 +55,7 @@ jobs:
             gh release upload "v$VERSION" "XylenPlayer-$VERSION-arm64.apk" --clobber
           else
             gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "گزینه‌ی آپدیت در تنظیمات، پشتیبانی از تلویزیون اندروید با کنترل، و نسخه‌ی اول برای ویندوز."
+              --notes "رفع ایراد تلویزیون: حالا با کنترل می‌شود پوشه‌ها و فیلم‌ها را انتخاب کرد. دکمه‌ی انتخاب‌شده در صفحه‌ی پخش هم مشخص است."
           fi
 
   windows:

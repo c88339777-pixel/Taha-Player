@@ -335,6 +335,7 @@ class PlayerActivity : Activity() {
 
   override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
     if (e.action != android.view.KeyEvent.ACTION_DOWN || !::ui.isInitialized || !::panel.isInitialized || panel.isOpen || locked) return super.dispatchKeyEvent(e)
+    ringFocus(ui)
     val shown = ui.visibility == android.view.View.VISIBLE
     when (e.keyCode) {
       android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (player.isPlaying) player.pause() else player.play()

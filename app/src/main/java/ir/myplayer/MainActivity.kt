@@ -300,6 +300,8 @@ class MainActivity : Activity() {
       }
     }
     state?.let { grid.onRestoreInstanceState(it) }
+    // with a remote the list must hold the focus, or the arrows never reach it
+    if (query.isEmpty() && packageManager.hasSystemFeature("android.software.leanback")) grid.post { grid.isFocusableInTouchMode = true; grid.requestFocus() }
     grid.setOnItemClickListener { _, _, i, _ ->
       if (folders) { folder = names[i]; query = ""; show(); grid.setSelection(0); enter(1) }
       else if (chosen.isNotEmpty()) toggle(files[i])
