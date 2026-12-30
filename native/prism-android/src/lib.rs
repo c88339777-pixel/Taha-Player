@@ -83,9 +83,9 @@ pub extern "system" fn Java_ir_myplayer_PrismNative_nativePause(
     let result = (|| -> Result<String, String> {
         let id = string(&mut env, id)?;
         let handle = jobs().lock().map_err(|e| e.to_string())?.get(&id).cloned().ok_or("Download not found")?;
-        let state = runtime().block_on(handle.pause()).ok_or("No resumable state was produced")?;
+        let state = runtime().block_on(handle.pause());
         jobs().lock().map_err(|e| e.to_string())?.remove(&id);
-        Ok(state.to_json())
+        Ok(state.map(|s| s.to_json()).unwrap_or_default())
     })();
     output(&mut env, result.unwrap_or_else(error))
 }
