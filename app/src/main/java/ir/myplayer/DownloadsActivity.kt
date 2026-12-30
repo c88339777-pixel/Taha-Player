@@ -168,7 +168,8 @@ class DownloadsActivity : Activity() {
           "merging" -> tr("در حال نهایی‌سازی فایل…", "Finalizing file…")
           "error", "failed" -> t.error
           else -> Downloads.size(t.downloaded) + (if (t.total > 0) " / " + Downloads.size(t.total) + "  •  $percent٪" else "") +
-            "  •  " + (if (t.speed > 0) Downloads.size(t.speed) + "/s" else tr("متوقف", "Paused"))
+            "  •  " + (if (t.speed > 0) Downloads.size(t.speed) + "/s" else tr("متوقف", "Paused")) +
+            (if (t.targetConnections > 0) "  •  ${t.activeConnections}/${t.targetConnections} conn" else "")
         }
       }
     }
