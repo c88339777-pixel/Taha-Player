@@ -13,5 +13,5 @@ crate-type = ["cdylib"]
 prism-engine = { git = "https://github.com/FortoGraphy/prism-download-manager", rev = "fadc7723eb1b91aabaf85e550c2b9c3087d30112" }
 tokio = { version = "1.53", features = ["full"] }
 jni = "0.21"
-rustls-platform-verifier = "0.7"
+rustls-platform-verifier = "=0.7.1"
 serde_json = "1"
