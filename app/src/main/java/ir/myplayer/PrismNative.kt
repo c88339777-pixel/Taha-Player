@@ -24,11 +24,11 @@ object PrismNative {
   }
 
   external fun nativeInit(context: Context): Boolean
-  external fun nativeStart(url: String, directory: String): String
+  external fun nativeStart(url: String, directory: String, connections: Int): String
   external fun nativeProgress(id: String): String
   external fun nativeCheckpoint(id: String): String
   external fun nativePause(id: String): String
-  external fun nativeResume(url: String, directory: String, resumeJson: String): String
+  external fun nativeResume(url: String, directory: String, resumeJson: String, connections: Int): String
   external fun nativeCancel(id: String, deleteFile: Boolean): Boolean
   external fun nativeSetConnections(id: String, count: Int): Boolean
 
@@ -47,9 +47,9 @@ object PrismNative {
   fun downloadDirectory(context: Context): File =
     File(context.getExternalFilesDir(null) ?: context.filesDir, "Prism").apply { mkdirs() }
 
-  fun start(context: Context, url: String): String {
+  fun start(context: Context, url: String, connections: Int = 8): String {
     check(available) { "Prism is not available on this device" }
-    val result = nativeStart(url, downloadDirectory(context).absolutePath)
+    val result = nativeStart(url, downloadDirectory(context).absolutePath, connections.coerceIn(1, 32))
     check(!result.startsWith("ERR:")) { result.removePrefix("ERR:") }
     return result
   }
