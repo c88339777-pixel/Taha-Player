@@ -47,7 +47,7 @@ object PrismDownloads {
         list += PrismTask(o.optString("url")).apply {
           id = o.optString("id")
           name = o.optString("name", name)
-          state = o.optString("state", "paused").let { if (it in listOf("running", "probing", "downloading", "finalizing")) "paused" else it }
+          state = o.optString("state", "paused").let { if (it in listOf("running", "probing", "downloading", "finalizing")) "interrupted" else it }
           downloaded = o.optLong("downloaded")
           total = o.optLong("total", -1L)
           speed = 0
@@ -93,8 +93,11 @@ object PrismDownloads {
     load(context)
     if (!PrismNative.available) return
     var resumed = false
-    list.filter { it.state in listOf("running", "probing", "downloading", "finalizing") }.forEach { t ->
+    list.filter { it.state == "interrupted" }.forEach { t ->
       runCatching { start(context, t); resumed = true }.onFailure { t.state = "error"; t.error = it.message ?: "Resume failed" }
+    }
+    list.filter { it.state == "importing" && it.path.isNotBlank() && it.uri.isBlank() }.forEach { t ->
+      if (!t.importing) { t.importing = true; Thread { importCompleted(t) }.start() }
     }
     if (resumed) startService()
     save()
