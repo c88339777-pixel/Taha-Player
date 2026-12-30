@@ -2,6 +2,9 @@ name: apk
 on: [push, workflow_dispatch]
 permissions:
   contents: write
+concurrency:
+  group: xylen-prism-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
