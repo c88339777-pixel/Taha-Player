@@ -1,7 +1,7 @@
 use jni::{
     errors::ThrowRuntimeExAndDefault,
     objects::{JObject, JString},
-    sys::{jboolean, jstring, JNI_FALSE, JNI_TRUE},
+    sys::{jboolean, jint, jstring, JNI_FALSE, JNI_TRUE},
     Env, EnvUnowned,
 };
 use prism_engine::{DownloadHandle, DownloadRequest, Engine, ResumeState, Url};
@@ -76,6 +76,7 @@ pub extern "system" fn Java_ir_myplayer_PrismNative_nativeStart<'local>(
     _this: JObject<'local>,
     url: JString<'local>,
     directory: JString<'local>,
+    connections: jint,
 ) -> jstring {
     unowned_env
         .with_env(|env| -> jni::errors::Result<jstring> {
@@ -86,7 +87,8 @@ pub extern "system" fn Java_ir_myplayer_PrismNative_nativeStart<'local>(
                 if !matches!(parsed.scheme(), "http" | "https" | "ftp" | "ftps") {
                     return Err("Unsupported URL scheme".into());
                 }
-                let request = DownloadRequest::new(parsed, dir);
+                let mut request = DownloadRequest::new(parsed, dir);
+                request.connections = connections.clamp(1, 32) as u8;
                 let handle = runtime().block_on(async { engine().start(request, None, vec![]) });
                 let id = handle.id().to_string();
                 jobs().lock().map_err(|e| e.to_string())?.insert(id.clone(), handle);
@@ -147,6 +149,7 @@ pub extern "system" fn Java_ir_myplayer_PrismNative_nativeResume<'local>(
     url: JString<'local>,
     directory: JString<'local>,
     resume_json: JString<'local>,
+    connections: jint,
 ) -> jstring {
     unowned_env
         .with_env(|env| -> jni::errors::Result<jstring> {
@@ -160,7 +163,8 @@ pub extern "system" fn Java_ir_myplayer_PrismNative_nativeResume<'local>(
                     Some(ResumeState::from_json(&saved_text).map_err(|e| e.to_string())?)
                 };
                 let parsed = Url::parse(&raw).map_err(|e| e.to_string())?;
-                let request = DownloadRequest::new(parsed, dir);
+                let mut request = DownloadRequest::new(parsed, dir);
+                request.connections = connections.clamp(1, 32) as u8;
                 let handle = runtime().block_on(async { engine().start(request, saved, vec![]) });
                 let id = handle.id().to_string();
                 jobs().lock().map_err(|e| e.to_string())?.insert(id.clone(), handle);
@@ -224,7 +228,7 @@ pub extern "system" fn Java_ir_myplayer_PrismNative_nativeSetConnections<'local>
                 let id = read_string(env, &id)?;
                 let map = jobs().lock().map_err(|e| e.to_string())?;
                 let handle = map.get(&id).ok_or("Download not found")?;
-                handle.set_connections(count.clamp(1, 64) as u8);
+                handle.set_connections(count.clamp(1, 32) as u8);
                 Ok(())
             })();
             Ok(if result.is_ok() { JNI_TRUE } else { JNI_FALSE })
