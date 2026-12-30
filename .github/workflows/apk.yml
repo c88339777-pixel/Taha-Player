@@ -5,33 +5,33 @@ permissions:
 concurrency:
   group: xylen-prism-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: install Android Rust target
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
       - uses: android-actions/setup-android@v3
-        with:
-          packages: ''
-      - name: install Android NDK and cargo-ndk
+      - name: Install Android NDK and cargo-ndk
         run: |
           yes | sdkmanager --licenses
           sdkmanager "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           cargo install cargo-ndk --locked
-      - name: build embedded Prism engine
+      - name: Build embedded Prism engine
         working-directory: native/prism-android
         run: cargo ndk -t arm64-v8a -o ../../app/src/main/jniLibs build --release
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.7' }
-      # a fixed signing key (repository secrets) lets a new version install over the old one
-      - name: signing key
+        with:
+          gradle-version: '8.7'
+      - name: Configure signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
@@ -39,90 +39,43 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           fi
-      - run: gradle assembleRelease --stacktrace
+      - name: Build APK
+        run: gradle assembleRelease --stacktrace
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      - name: name the apk
+      - name: Name APK
         run: |
-          VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
+          VERSION=$(grep -oP "versionName '\\K[^']+" app/build.gradle)
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           cp app/build/outputs/apk/release/app-release.apk "XylenPlayer-$VERSION.apk"
-      - name: small arm64 apk
+      - name: Build ARM64 APK
         run: |
           gradle assembleRelease -Parm64
           cp app/build/outputs/apk/release/app-release.apk "XylenPlayer-$VERSION-arm64.apk"
-          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          for f in *.apk; do echo "== $f $(stat -c %s $f)"; $BT/apksigner verify --print-certs $f | grep 'SHA-256' | head -1; done
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for f in *.apk; do
+            echo "== $f $(stat -c %s "$f")"
+            "$BT/apksigner" verify --print-certs "$f" | grep 'SHA-256' | head -1
+          done
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      - name: check contents
+      - name: Verify native libraries
         run: |
-          ls -l *.apk
-          unzip -l "XylenPlayer-$VERSION.apk" | grep '\.so && unzip -o -q "XylenPlayer-$VERSION.apk" 'lib/arm64-v8a/libc++_shared.so' -d /tmp/a
-          unzip -o -q "$(find ~/.gradle -name 'libmpv-0.5.1.aar' | head -1)" 'jni/arm64-v8a/libc++_shared.so' -d /tmp/a
-          ls -l /tmp/a/lib/arm64-v8a/libc++_shared.so /tmp/a/jni/arm64-v8a/libc++_shared.so
-      - uses: actions/upload-artifact@v4
-        with: { name: apk, path: '*.apk' }
-      - name: publish release
-        if: github.ref_name == 'main' || github.ref_name == 'claude/mx-design-pro'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            # a published file is left alone: only missing ones are added
-            gh release upload "v$VERSION" "XylenPlayer-$VERSION-arm64.apk" --clobber
-          else
-            gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "رفع ایراد تلویزیون: حالا با کنترل می‌شود پوشه‌ها و فیلم‌ها را انتخاب کرد. دکمه‌ی انتخاب‌شده در صفحه‌ی پخش هم مشخص است."
-          fi
-
-  windows:
-    needs: build
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '8.0.x' }
-      - run: dotnet publish windows -c Release -r win-x64 --self-contained -o out
-      - name: starts and stays open
-        shell: pwsh
-        run: |
-          $p = Start-Process out/XylenPlayer.exe -PassThru
-          Start-Sleep 10
-          if ($p.HasExited) { throw "the player closed with code $($p.ExitCode)" }
-          Stop-Process $p
-      - name: zip
-        shell: bash
-        run: |
-          VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          cd out && 7z a -tzip "../XylenPlayer-$VERSION-windows.zip" . > /dev/null
-      - uses: actions/upload-artifact@v4
-        with: { name: windows, path: '*.zip' }
-      - name: add to the release
-        if: github.ref_name == 'main' || github.ref_name == 'claude/mx-design-pro'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "v$VERSION" "XylenPlayer-$VERSION-windows.zip" --clobber
-
           unzip -l "XylenPlayer-$VERSION-arm64.apk" | grep -q 'lib/arm64-v8a/libxylen_prism.so'
-          mkdir -p /tmp/a && unzip -o -q "XylenPlayer-$VERSION.apk" 'lib/arm64-v8a/libc++_shared.so' -d /tmp/a
-          unzip -o -q "$(find ~/.gradle -name 'libmpv-0.5.1.aar' | head -1)" 'jni/arm64-v8a/libc++_shared.so' -d /tmp/a
-          ls -l /tmp/a/lib/arm64-v8a/libc++_shared.so /tmp/a/jni/arm64-v8a/libc++_shared.so
+          unzip -l "XylenPlayer-$VERSION.apk" | grep -q 'lib/arm64-v8a/libxylen_prism.so'
       - uses: actions/upload-artifact@v4
-        with: { name: apk, path: '*.apk' }
-      - name: publish release
+        with:
+          name: apk
+          path: '*.apk'
+      - name: Publish release
         if: github.ref_name == 'main' || github.ref_name == 'claude/mx-design-pro'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "v$VERSION" >/dev/null 2>&1; then
-            # a published file is left alone: only missing ones are added
             gh release upload "v$VERSION" "XylenPlayer-$VERSION-arm64.apk" --clobber
           else
-            gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" \
-              --notes "رفع ایراد تلویزیون: حالا با کنترل می‌شود پوشه‌ها و فیلم‌ها را انتخاب کرد. دکمه‌ی انتخاب‌شده در صفحه‌ی پخش هم مشخص است."
+            gh release create "v$VERSION" "XylenPlayer-$VERSION.apk" "XylenPlayer-$VERSION-arm64.apk" --target "$GITHUB_SHA" --title "Xylen Player $VERSION" --notes "Xylen Player Android release."
           fi
 
   windows:
@@ -131,26 +84,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '8.0.x' }
+        with:
+          dotnet-version: '8.0.x'
       - run: dotnet publish windows -c Release -r win-x64 --self-contained -o out
-      - name: starts and stays open
+      - name: Smoke test
         shell: pwsh
         run: |
           $p = Start-Process out/XylenPlayer.exe -PassThru
           Start-Sleep 10
           if ($p.HasExited) { throw "the player closed with code $($p.ExitCode)" }
           Stop-Process $p
-      - name: zip
+      - name: Package Windows build
         shell: bash
         run: |
-          VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          VERSION=$(grep -oP "versionName '\\K[^']+" app/build.gradle)
           cd out && 7z a -tzip "../XylenPlayer-$VERSION-windows.zip" . > /dev/null
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: '*.zip' }
-      - name: add to the release
-        if: github.ref_name == 'main' || github.ref_name == 'claude/mx-design-pro'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "v$VERSION" "XylenPlayer-$VERSION-windows.zip" --clobber
+        with:
+          name: windows
+          path: '*.zip'
