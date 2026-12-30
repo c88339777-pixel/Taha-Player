@@ -36,6 +36,28 @@ class DownloadsActivity : Activity() {
   override fun onResume() { super.onResume(); shape = ""; handler.post(tick) }
   override fun onPause() { super.onPause(); handler.removeCallbacks(tick) }
 
+  // a row of rounded buttons in the app's own style; the chosen one is filled with the player color
+  private fun segments(names: List<String>, pick: (Int) -> Unit): LinearLayout {
+    val row = LinearLayout(this)
+    val items = names.map { label(it, 14f) }
+    fun paint(chosen: Int) = items.forEachIndexed { i, v ->
+      v.setTextColor(if (i == chosen) 0xFF050806.toInt() else ACCENT)
+      v.background = GradientDrawable().apply {
+        setColor(if (i == chosen) ACCENT else (ACCENT and 0xFFFFFF) or (0x22 shl 24))
+        cornerRadius = dp(16).toFloat()
+      }
+    }
+    items.forEachIndexed { i, v ->
+      v.gravity = Gravity.CENTER
+      v.textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+      v.setTypeface(null, Typeface.BOLD)
+      v.setOnClickListener { paint(i); pick(i) }
+      row.addView(v, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+    }
+    paint(0)
+    return row
+  }
+
   private fun ask() {
     val input = field("", "https://…/film.mp4").apply {
       textDirection = View.TEXT_DIRECTION_LTR
@@ -43,28 +65,22 @@ class DownloadsActivity : Activity() {
     }
     sheet(tr("دانلود از لینک", "Download a link")) { box, d ->
       box.addView(input, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
-      val engine = Spinner(this).apply {
-        adapter = ArrayAdapter(this@DownloadsActivity, android.R.layout.simple_spinner_dropdown_item,
-          listOf(tr("دانلودر فعلی Xylen", "Xylen downloader"), "Prism Engine"))
+      var engine = 0
+      var connections = 8
+      val counts = listOf(8, 16, 32)
+      val countRow = segments(counts.map { "$it " + tr("اتصال", "conn") }) { connections = counts[it] }
+      countRow.visibility = View.GONE
+      val engineRow = segments(listOf(tr("دانلودر Xylen", "Xylen"), "Prism")) {
+        engine = it
+        countRow.visibility = if (it == 1) View.VISIBLE else View.GONE
       }
-      box.addView(engine, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
-      val prismConnections = Spinner(this).apply {
-        adapter = ArrayAdapter(this@DownloadsActivity, android.R.layout.simple_spinner_dropdown_item, listOf("8", "16", "32"))
-        setSelection(0)
-        visibility = View.GONE
-      }
-      box.addView(prismConnections, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
-      engine.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-        override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-          prismConnections.visibility = if (position == 1) View.VISIBLE else View.GONE
-        }
-      }
+      box.addView(engineRow, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(4), 0, dp(4), dp(8)) })
+      box.addView(countRow, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(4), 0, dp(4), dp(8)) })
       actions(box, d, tr("دانلود", "Download") to {
         val address = input.text.toString().trim()
         if (Uri.parse(address).scheme?.lowercase() in listOf("http", "https")) {
           runCatching {
-            if (engine.selectedItemPosition == 1) PrismDownloads.add(this, address, prismConnections.selectedItem.toString().toInt())
+            if (engine == 1) PrismDownloads.add(this, address, connections)
             else Downloads.add(this, address)
             refresh()
           }.onFailure { Toast.makeText(this, it.message ?: "Download error", Toast.LENGTH_LONG).show() }
