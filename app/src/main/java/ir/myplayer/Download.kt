@@ -235,22 +235,26 @@ class DownloadService : Service() {
   private var ticks = 0
   private val tick = object : Runnable {
     override fun run() {
+      PrismDownloads.tick(this@DownloadService)
       val running = Downloads.list.filter { it.state == "running" }
       running.forEach { t -> val now = t.done; if (t.last > 0) t.speed = maxOf(0, now - t.last); t.last = now }
-      if (running.isEmpty()) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return }
+      val prismRunning = PrismDownloads.hasRunning()
+      if (running.isEmpty() && !prismRunning) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return }
       getSystemService(NotificationManager::class.java).notify(1, notice(running))
-      if (++ticks % 2 == 0) Downloads.save()
+      if (++ticks % 2 == 0) { Downloads.save(); PrismDownloads.save() }
       handler.postDelayed(this, 1000)
     }
   }
 
   private fun notice(running: List<Task>): Notification {
-    val total = running.sumOf { maxOf(it.total, 0) }
-    val done = running.sumOf { it.done }
+    val prism = PrismDownloads.list.filter { it.state in listOf("probing", "downloading", "finalizing", "running") }
+    val total = running.sumOf { maxOf(it.total, 0) } + prism.sumOf { maxOf(it.total, 0) }
+    val done = running.sumOf { it.done } + prism.sumOf { it.downloaded }
+    val speed = running.sumOf { it.speed } + prism.sumOf { it.speed }
     return Notification.Builder(this, "dl").setSmallIcon(android.R.drawable.stat_sys_download).setOngoing(true).setOnlyAlertOnce(true)
-      .setContentTitle(running.firstOrNull()?.name ?: tr("دانلود", "Download"))
-      .setContentText(Downloads.size(running.sumOf { it.speed }) + "/s")
-      .setProgress(100, if (total > 0) (done * 100 / total).toInt() else 0, total <= 0)
+      .setContentTitle(running.firstOrNull()?.name ?: prism.firstOrNull()?.name ?: tr("دانلود", "Download"))
+      .setContentText(Downloads.size(speed) + "/s")
+      .setProgress(100, if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else 0, total <= 0)
       .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, DownloadsActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
       .build()
   }
@@ -258,11 +262,13 @@ class DownloadService : Service() {
   override fun onBind(i: Intent?): IBinder? = null
   override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
     Downloads.load(this)
+    PrismDownloads.load(this)
+    PrismDownloads.recover(this)
     getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("dl", tr("دانلود", "Downloads"), NotificationManager.IMPORTANCE_LOW))
     startForeground(1, notice(Downloads.list.filter { it.state == "running" }))
     if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xylen:dl").apply { acquire(6 * 3600_000L) }
     handler.removeCallbacks(tick); handler.postDelayed(tick, 500)
-    return START_NOT_STICKY
+    return START_STICKY
   }
   override fun onDestroy() { handler.removeCallbacks(tick); lock?.let { if (it.isHeld) it.release() }; Downloads.save() }
 }
