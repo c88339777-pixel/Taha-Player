@@ -188,10 +188,11 @@ object PrismDownloads {
         put(MediaStore.MediaColumns.RELATIVE_PATH, (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_DOWNLOADS) + "/Xylen")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
       }
-      pending = app.contentResolver.insert(collection, values) ?: error("Could not add file to Downloads")
-      app.contentResolver.openOutputStream(pending!!, "w")!!.use { out -> source.inputStream().use { it.copyTo(out) } }
-      app.contentResolver.update(pending!!, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-      task.uri = pending.toString()
+      val created = app.contentResolver.insert(collection, values) ?: error("Could not add file to Downloads")
+      pending = created
+      app.contentResolver.openOutputStream(created, "w")!!.use { out -> source.inputStream().use { it.copyTo(out) } }
+      app.contentResolver.update(created, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+      task.uri = created.toString()
       task.state = "done"
       task.speed = 0
       source.delete()
