@@ -2,17 +2,22 @@ package ir.myplayer
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.util.Base64
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
-import android.view.animation.OvershootInterpolator
 import android.widget.*
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -28,6 +33,19 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.SSLSocketFactory
 import kotlin.concurrent.thread
+
+fun addCinemaSwitch(a: Activity) {
+  val screen = a.findViewById<FrameLayout>(android.R.id.content)
+  if (screen.findViewWithTag<View>("cinema") != null) return
+  val key = a.label("🎬 " + tr("سینما", "Cinema"), 16f).apply {
+    tag = "cinema"
+    setTypeface(null, Typeface.BOLD); setTextColor(ACCENT); gravity = Gravity.CENTER; elevation = a.dp(5).toFloat()
+    setPadding(a.dp(20), 0, a.dp(20), 0)
+    background = GradientDrawable().apply { setColor((ACCENT and 0xFFFFFF) or (0x33 shl 24)); cornerRadius = a.dp(20).toFloat() }
+    setOnClickListener { a.startActivity(Intent(a, CinemaActivity::class.java)) }
+  }
+  screen.addView(key, FrameLayout.LayoutParams(-2, a.dp(54), Gravity.BOTTOM or Gravity.START).apply { marginStart = a.dp(20); bottomMargin = a.dp(24) })
+}
 
 // a tiny MQTT 3.1.1 client; messages are encrypted with a key made from the room code
 class Room(code: String, private val onState: (Boolean) -> Unit, private val onMessage: (JSONObject) -> Unit) {
@@ -110,48 +128,52 @@ class CinemaActivity : Activity() {
   private var wantPlay = false
   private var wantPos = 0L
   private val people = linkedMapOf<String, String>()
+  private val handler = Handler(Looper.getMainLooper())
   private lateinit var seats: TextView
   private lateinit var chat: LinearLayout
   private lateinit var scroll: ScrollView
-  private lateinit var stage: FrameLayout
-  private val gold = 0xFFFFC857.toInt()
+  private lateinit var root: FrameLayout
+  private lateinit var controls: FrameLayout
+  private lateinit var panel: LinearLayout
+  private val hide = Runnable { controls.visibility = View.GONE }
 
-  private fun px(n: Int) = (n * resources.displayMetrics.density).toInt()
-  private fun round(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = px(22).toFloat() }
-  private fun text(s: String, sp: Float) = TextView(this).apply { text = s; textSize = sp; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(px(10), px(6), px(10), px(6)) }
-  private fun key(s: String, f: () -> Unit) = text(s, 16f).apply { background = round(0x33FFC857); setPadding(px(16), px(12), px(16), px(12)); setOnClickListener { f() } }
-  private fun input(h: String) = EditText(this).apply { hint = h; setSingleLine(); setTextColor(Color.WHITE); setHintTextColor(0x99FFFFFF.toInt()); background = round(0x22FFFFFF); setPadding(px(16), px(12), px(16), px(12)) }
-  private fun page() = LinearLayout(this).apply {
-    orientation = LinearLayout.VERTICAL
-    background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF3A0A14.toInt(), 0xFF07070B.toInt()))
-    fitsSystemWindows = true
+  private fun glass(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(22).toFloat() }
+  private fun white(s: String, sp: Float) = label(s, sp).apply { setTextColor(Color.WHITE); setPadding(dp(10), dp(6), dp(10), dp(6)) }
+  private fun pill(s: String, f: () -> Unit) = label(s, 16f).apply {
+    gravity = Gravity.CENTER; setTextColor(ACCENT); setTypeface(null, Typeface.BOLD); setPadding(dp(16), dp(13), dp(16), dp(13))
+    background = glass((ACCENT and 0xFFFFFF) or (0x2A shl 24)); setOnClickListener { f() }
   }
-  private fun space(top: Int = 10) = LinearLayout.LayoutParams(-1, -2).apply { setMargins(px(12), px(top), px(12), 0) }
+  private fun icon(path: String, f: () -> Unit) = ImageView(this).apply {
+    setImageDrawable(Icon(path).tint(ACCENT)); setPadding(dp(12), dp(12), dp(12), dp(12)); setOnClickListener { f() }
+  }
+  private fun space(top: Int = 10) = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(top), dp(16), 0) }
 
   override fun onCreate(b: Bundle?) {
+    applyLook()
     super.onCreate(b)
+    loadSkin()
     val prefs = getSharedPreferences("p", 0)
-    val box = page().apply { gravity = Gravity.CENTER_VERTICAL }
-    val name = input("اسم تو").apply { setText(prefs.getString("nick", "")) }
-    val roomCode = input("کد اتاق (برای ورود)")
+    val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+    val name = field(prefs.getString("nick", "") ?: "", tr("اسم تو", "Your name"))
+    val roomCode = field("", tr("کد اتاق", "Room code"))
     fun go(c: String) {
-      nick = name.text.toString().trim().ifEmpty { "مهمان" }
+      nick = name.text.toString().trim().ifEmpty { tr("مهمان", "Guest") }
       code = c
       prefs.edit().putString("nick", nick).apply()
       startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
     }
-    box.addView(text("🎬 سینما زایلن", 30f).apply { setTextColor(gold) }, space())
-    box.addView(text("هر نفر همان فایل فیلم را روی گوشی خودش انتخاب می‌کند", 13f), space())
+    box.addView(label("🎬 " + tr("سینما", "Cinema"), 30f).apply { setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }, space())
+    box.addView(label(tr("هر نفر همان فیلم را از گوشی خودش انتخاب می‌کند", "Everyone picks the same film on their own phone"), 13f).apply { gravity = Gravity.CENTER; alpha = .75f }, space())
     box.addView(name, space(20))
-    box.addView(key("ساخت اتاق و انتخاب فیلم") {
+    box.addView(pill(tr("ساخت اتاق", "Create a room")) {
       val letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
       val random = SecureRandom()
       go((1..8).map { letters[random.nextInt(letters.length)] }.joinToString(""))
     }, space(16))
-    box.addView(roomCode, space(24))
-    box.addView(key("ورود به اتاق") {
+    box.addView(roomCode, space(28))
+    box.addView(pill(tr("ورود به اتاق", "Join")) {
       val c = roomCode.text.toString().trim().uppercase()
-      if (c.length == 8) go(c) else Toast.makeText(this, "کد اتاق ۸ حرف است", Toast.LENGTH_SHORT).show()
+      if (c.length == 8) go(c) else Toast.makeText(this, tr("کد اتاق ۸ حرف است", "The code has 8 characters"), Toast.LENGTH_SHORT).show()
     }, space())
     setContentView(box)
   }
@@ -161,38 +183,113 @@ class CinemaActivity : Activity() {
     if (request == 1 && player == null) enter(uri)
   }
 
+  @Suppress("DEPRECATION")
+  private fun fullScreen() {
+    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
+    window.attributes = window.attributes.also {
+      it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    }
+    if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+    window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+  }
+
+  override fun onWindowFocusChanged(focus: Boolean) { super.onWindowFocusChanged(focus); if (focus && player != null) fullScreen() }
+
+  private fun show() {
+    controls.visibility = View.VISIBLE
+    handler.removeCallbacks(hide); handler.postDelayed(hide, 4000)
+  }
+
+  private fun time(ms: Long): String { val s = ms.coerceAtLeast(0) / 1000; return "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) }
+
+  // the chat floats over the film: at the side when wide, at the top when tall so the keyboard does not cover it
+  private fun toggleChat() {
+    if (panel.visibility == View.VISIBLE) { panel.visibility = View.GONE; return }
+    val wide = root.width > root.height
+    panel.layoutParams = FrameLayout.LayoutParams(if (wide) root.width * 2 / 5 else -1, if (wide) -1 else root.height / 2,
+      if (wide) Gravity.RIGHT else Gravity.TOP).apply { setMargins(dp(10), dp(if (wide) 10 else 70), dp(10), dp(10)) }
+    panel.visibility = View.VISIBLE
+  }
+
   private fun enter(uri: Uri) {
-    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    fullScreen()
     val renderers = DefaultRenderersFactory(this).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
     val p = ExoPlayer.Builder(this, renderers).build()
     player = p
-    val box = page()
-    stage = FrameLayout(this).apply { addView(PlayerView(this@CinemaActivity).apply { player = p }) }
-    seats = text("در حال اتصال…", 13f)
-    chat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    scroll = ScrollView(this).apply { addView(chat) }
-    val message = input("پیام…")
-    box.addView(text("کد اتاق: $code  (برای کپی لمس کن)", 15f).apply {
-      setTextColor(gold)
+    root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); layoutDirection = View.LAYOUT_DIRECTION_LTR }
+    root.addView(PlayerView(this).apply { this.player = p; useController = false }, FrameLayout.LayoutParams(-1, -1))
+    root.setOnClickListener { if (controls.visibility == View.VISIBLE) controls.visibility = View.GONE else show() }
+
+    controls = FrameLayout(this)
+    val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = glass(0x99000000.toInt()) }
+    top.addView(icon("M 15 5 L 8 12 L 15 19") { finish() }, dp(48), dp(48))
+    seats = white(tr("در حال اتصال…", "Connecting…"), 13f)
+    top.addView(seats, LinearLayout.LayoutParams(0, -2, 1f))
+    top.addView(white(code + " ⧉", 14f).apply {
+      setTextColor(ACCENT)
       setOnClickListener { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("code", code)) }
     })
-    box.addView(stage, LinearLayout.LayoutParams(-1, 0, 1.2f))
-    box.addView(seats)
+    top.addView(white("💬", 22f).apply { setOnClickListener { toggleChat() } })
+    controls.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(12), dp(12), dp(12), 0) })
+
+    val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = glass(0x99000000.toInt()) }
+    val play = icon("M 8 5 L 19 12 L 8 19 Z") { if (p.playWhenReady) p.pause() else p.play(); show() }
+    val now = white("0:00:00", 12f)
+    val total = white("0:00:00", 12f)
+    val seek = SeekBar(this).apply {
+      max = 1000
+      progressTintList = android.content.res.ColorStateList.valueOf(ACCENT)
+      thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT)
+      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s: SeekBar, v: Int, user: Boolean) { if (user) show() }
+        override fun onStartTrackingTouch(s: SeekBar) {}
+        override fun onStopTrackingTouch(s: SeekBar) { if (p.duration > 0) p.seekTo(p.duration * s.progress / 1000) }
+      })
+    }
+    bottom.addView(play, dp(52), dp(52))
+    bottom.addView(now)
+    bottom.addView(seek, LinearLayout.LayoutParams(0, -2, 1f))
+    bottom.addView(total)
+    controls.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
+    root.addView(controls)
+
+    panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; background = glass(0xCC10141A.toInt()); isClickable = true; setPadding(dp(8), dp(8), dp(8), dp(8)) }
     val faces = LinearLayout(this).apply { gravity = Gravity.CENTER }
-    listOf("😂", "😍", "😱", "👏", "🍿").forEach { e -> faces.addView(text(e, 24f).apply { setOnClickListener { send("e", e); float(e) } }) }
-    box.addView(faces)
-    box.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-    val row = LinearLayout(this)
+    listOf("😂", "😍", "😱", "👏", "🍿").forEach { e -> faces.addView(white(e, 22f).apply { setOnClickListener { send("e", e); float(e) } }) }
+    chat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    scroll = ScrollView(this).apply { addView(chat) }
+    val message = field("", tr("پیام…", "Message…")).apply { setTextColor(Color.WHITE); setHintTextColor(0x99FFFFFF.toInt()) }
+    val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     row.addView(message, LinearLayout.LayoutParams(0, -2, 1f))
-    row.addView(key("ارسال") {
+    row.addView(pill("➤") {
       val m = message.text.toString().trim().take(500)
       if (m.isNotEmpty()) { send("c", m); say(nick, m); message.setText("") }
     })
-    box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(px(8), px(8), px(8), px(8)) })
-    setContentView(box)
+    panel.addView(faces)
+    panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+    panel.addView(row)
+    root.addView(panel)
+    setContentView(root)
+    show()
+
+    val tick = object : Runnable {
+      override fun run() {
+        now.text = time(p.currentPosition)
+        total.text = time(p.duration)
+        if (p.duration > 0 && !seek.isPressed) seek.progress = (p.currentPosition * 1000 / p.duration).toInt()
+        play.setImageDrawable(Icon(if (p.playWhenReady) "M 9 6 L 9 18 M 15 6 L 15 18" else "M 8 5 L 19 12 L 8 19 Z").tint(ACCENT))
+        handler.postDelayed(this, 500)
+      }
+    }
+    tick.run()
     p.setMediaItem(MediaItem.fromUri(uri))
     p.prepare()
     p.addListener(object : Player.Listener {
+      override fun onVideoSizeChanged(s: VideoSize) {
+        if (s.width > 0) requestedOrientation = if (s.width * s.pixelWidthHeightRatio >= s.height)
+          ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        panel.visibility = View.GONE
+      }
       override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) {
         if (on == wantPlay) return
         wantPlay = on
@@ -204,7 +301,7 @@ class CinemaActivity : Activity() {
         send("s")
       }
     })
-    room = Room(code, { ok -> runOnUiThread { if (ok) { seats.text = "🍿 $nick"; send("hi") } else seats.text = "اتصال قطع است؛ دوباره تلاش می‌شود…" } },
+    room = Room(code, { ok -> runOnUiThread { if (ok) { seats.text = "🍿 $nick"; send("hi") } else seats.text = tr("اتصال قطع شد…", "Reconnecting…") } },
       { o -> runOnUiThread { receive(o) } })
   }
 
@@ -220,11 +317,11 @@ class CinemaActivity : Activity() {
     if (id == me || isDestroyed) return
     val who = o.optString("n")
     val type = o.optString("t")
-    if (type == "bye") { people.remove(id); say("", "$who رفت") }
+    if (type == "bye") { people.remove(id); say("", who + tr(" رفت", " left")) }
     else {
       if (people.put(id, who) == null) {
-        say("", "$who وارد سالن شد")
-        if (p.duration > 0 && o.optLong("d") > 0 && Math.abs(p.duration - o.optLong("d")) > 3000) say("", "هشدار: طول فیلم $who فرق دارد")
+        say("", who + tr(" وارد سالن شد", " joined"))
+        if (p.duration > 0 && o.optLong("d") > 0 && Math.abs(p.duration - o.optLong("d")) > 3000) say("", tr("هشدار: طول فیلم فرق دارد", "Warning: the films differ in length"))
         if (type != "hi") send("here")
       }
       when (type) {
@@ -239,28 +336,35 @@ class CinemaActivity : Activity() {
         }
       }
     }
-    seats.text = (listOf(nick) + people.values).joinToString("   ") { "🍿 $it" }
+    seats.text = (listOf(nick) + people.values).joinToString("  ") { "🍿 $it" }
   }
 
+  // a new message also shows briefly over the film while the chat is closed
   private fun say(who: String, m: String) {
-    val line = text(if (who.isEmpty()) m else "$who: $m", 14f).apply { background = round(if (who == nick) 0x44FFC857 else 0x22FFFFFF) }
-    chat.addView(line, LinearLayout.LayoutParams(-2, -2).apply { setMargins(px(12), px(4), px(12), 0) })
-    line.alpha = 0f
-    line.translationY = px(18).toFloat()
-    line.animate().alpha(1f).translationY(0f).setDuration(280).setInterpolator(OvershootInterpolator())
+    val text = if (who.isEmpty()) m else "$who: $m"
+    val line = white(text, 14f).apply { background = glass(if (who == nick) (ACCENT and 0xFFFFFF) or (0x44 shl 24) else 0x22FFFFFF) }
+    chat.addView(line, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+    line.alpha = 0f; line.translationY = dp(18).toFloat()
+    line.animate().alpha(1f).translationY(0f).setDuration(280)
     scroll.post { scroll.smoothScrollTo(0, chat.height) }
+    if (panel.visibility != View.VISIBLE) {
+      val bubble = white(text, 14f).apply { background = glass(0xBB000000.toInt()) }
+      root.addView(bubble, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.LEFT).apply { leftMargin = dp(16); bottomMargin = dp(90) })
+      bubble.animate().alpha(0f).setStartDelay(3500).setDuration(500).withEndAction { root.removeView(bubble) }
+    }
   }
 
   private fun float(e: String) {
-    val face = text(e.take(4), 36f)
-    stage.addView(face, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-    face.translationX = (-px(120)..px(120)).random().toFloat()
-    face.animate().translationY(-px(180).toFloat()).alpha(0f).setDuration(1600).withEndAction { stage.removeView(face) }
+    val face = white(e.take(4), 36f)
+    root.addView(face, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+    face.translationX = (-dp(120)..dp(120)).random().toFloat()
+    face.animate().translationY(-dp(220).toFloat()).alpha(0f).setDuration(1600).withEndAction { root.removeView(face) }
   }
 
   override fun onStop() { super.onStop(); player?.pause() }
   override fun onDestroy() {
     send("bye")
+    handler.removeCallbacksAndMessages(null)
     room?.close()
     player?.release()
     player = null
