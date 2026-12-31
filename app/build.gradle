@@ -1,7 +1,7 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
 android {
   namespace 'ir.myplayer'
-  compileSdk 34
+  compileSdk 36
   defaultConfig { applicationId 'ir.myplayer'; minSdk 29; targetSdk 34; versionCode 33; versionName '7.0'
     // -Parm64 makes the small download for 64-bit ARM phones
     if (project.hasProperty('arm64')) ndk { abiFilters 'arm64-v8a' } }
@@ -37,11 +37,11 @@ dependencies {
   implementation 'org.rustls:rustls-platform-verifier:0.2.0'
   implementation 'org.videolan.android:libvlc-all:3.6.0'
   coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
-  implementation 'androidx.media3:media3-exoplayer:1.3.1'
-  implementation 'androidx.media3:media3-ui:1.3.1'
-  implementation 'androidx.media3:media3-effect:1.3.1'
-  implementation 'androidx.media3:media3-exoplayer-hls:1.3.1'
-  implementation 'androidx.media3:media3-exoplayer-dash:1.3.1'
-  implementation 'androidx.media3:media3-exoplayer-rtsp:1.3.1'
-  implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+2'
+  implementation 'androidx.media3:media3-exoplayer:1.11.2'
+  implementation 'androidx.media3:media3-ui:1.11.2'
+  implementation 'androidx.media3:media3-effect:1.11.2'
+  implementation 'androidx.media3:media3-exoplayer-hls:1.11.2'
+  implementation 'androidx.media3:media3-exoplayer-dash:1.11.2'
+  implementation 'androidx.media3:media3-exoplayer-rtsp:1.11.2'
+  implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1'
 }
