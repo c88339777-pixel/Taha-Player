@@ -230,7 +230,9 @@ class PlayerActivity : Activity() {
       if (!type.startsWith("video/")) all
       else if (decoder == 1) all.filter { it.hardwareAccelerated }.ifEmpty { all }
       else if (decoder == 2) all.sortedBy { it.hardwareAccelerated }
-      else all
+      // Auto mode prefers hardware codecs while preserving the platform's order
+      // within each group. Decoder fallback remains enabled for compatibility.
+      else all.sortedByDescending { it.hardwareAccelerated }
     }
     val factory = object : DefaultRenderersFactory(this) {
       override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
