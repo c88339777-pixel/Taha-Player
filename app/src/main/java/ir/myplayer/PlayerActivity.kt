@@ -233,6 +233,8 @@ class PlayerActivity : Activity() {
           .setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams).build()
     }
     val renderers = factory.setMediaCodecSelector(selector).setEnableDecoderFallback(true)
+      // Let ExoPlayer schedule renderer work around the next MediaCodec output when supported.
+      .setEnableMediaCodecVideoRendererDurationToProgressUs(true)
       .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
     player = ExoPlayer.Builder(this, renderers).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
     player.setAudioAttributes(AudioAttributes.DEFAULT, true)
