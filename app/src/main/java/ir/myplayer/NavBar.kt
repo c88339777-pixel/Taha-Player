@@ -18,27 +18,52 @@ private var lastTab = 0
 
 private fun Activity.card(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
 
-// the animation speed row, placed under the Appearance card of the settings page
-private fun addSpeedRow(a: Activity) {
+// an extra choice placed under the Appearance card of the settings page
+private fun addChoice(a: Activity, key: String, title: String, names: List<String>) {
   val page = (a.findViewById<FrameLayout>(android.R.id.content).getChildAt(0) as? ScrollView)?.getChildAt(0) as? LinearLayout ?: return
-  if (page.findViewWithTag<View>("speed") != null) return
+  if (page.findViewWithTag<View>(key) != null) return
   with(a) {
     val prefs = getSharedPreferences("p", 0)
-    val title = tr("سرعت انیمیشن", "Animation speed")
-    val names = listOf(tr("آرام", "Relax"), tr("متعادل", "Balance"), tr("سریع", "Fast"))
-    fun now() = prefs.getInt("anim", 1).coerceIn(0, 2)
+    fun now() = prefs.getInt(key, 1).coerceIn(0, names.lastIndex)
     val row = label("$title:  ${names[now()]}", 16f).apply {
-      tag = "speed"; textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+      tag = key; textAlignment = View.TEXT_ALIGNMENT_VIEW_START
       setPadding(dp(18), dp(16), dp(18), dp(16))
       background = card((ACCENT and 0xFFFFFF) or (0x14 shl 24), 20)
     }
     row.setOnClickListener {
-      options(title, names, checked = now()) { i -> prefs.edit().putInt("anim", i).apply(); row.text = "$title:  ${names[i]}" }
+      options(title, names, checked = now()) { i -> prefs.edit().putInt(key, i).apply(); row.text = "$title:  ${names[i]}" }
     }
     val heading = tr("ظاهر", "Appearance")
     val at = (0 until page.childCount).firstOrNull { (page.getChildAt(it) as? TextView)?.text?.toString() == heading }
     page.addView(row, if (at == null) page.childCount else at + 2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
   }
+}
+
+private fun findGrid(v: View): GridView? {
+  if (v is GridView) return v
+  if (v is ViewGroup) for (i in 0 until v.childCount) findGrid(v.getChildAt(i))?.let { return it }
+  return null
+}
+
+// folder rows are resized as the list adds them
+private fun sizeFolders(a: Activity, page: View) {
+  val grid = findGrid(page) ?: return
+  val scale = floatArrayOf(.6f, .75f, 1f)[a.getSharedPreferences("p", 0).getInt("folderSize", 1).coerceIn(0, 2)]
+  fun size(n: Int) = a.dp((n * scale).toInt())
+  fun fit(row: View) {
+    val pic = (row as? LinearLayout)?.getChildAt(0) as? FrameLayout ?: return
+    val img = pic.getChildAt(0) as? ImageView ?: return
+    if (img.drawable !is FolderIcon) return
+    pic.layoutParams = pic.layoutParams.apply { height = size(64); if (width > 0) width = size(76) }
+    img.layoutParams = img.layoutParams.apply { width = size(64); height = size(52) }
+    val pad = a.dp(if (scale < 1f) 6 else 10)
+    row.setPadding(a.dp(10), pad, a.dp(10), pad)
+  }
+  grid.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+    override fun onChildViewAdded(parent: View, child: View) { fit(child) }
+    override fun onChildViewRemoved(parent: View, child: View) {}
+  })
+  for (i in 0 until grid.childCount) fit(grid.getChildAt(i))
 }
 
 private fun playLink(a: Activity) {
@@ -65,7 +90,11 @@ private fun playLink(a: Activity) {
 
 // the bottom bar that switches between the player, the downloads and the cinema
 fun attachNav(a: Activity) {
-  if (a is SettingsActivity) { addSpeedRow(a); return }
+  if (a is SettingsActivity) {
+    addChoice(a, "anim", a.tr("سرعت انیمیشن", "Animation speed"), listOf(a.tr("آرام", "Relax"), a.tr("متعادل", "Balance"), a.tr("سریع", "Fast")))
+    addChoice(a, "folderSize", a.tr("اندازهٔ پوشه‌ها", "Folder size"), listOf(a.tr("کوچک", "Small"), a.tr("متوسط", "Medium"), a.tr("بزرگ", "Large")))
+    return
+  }
   val tab = when (a) { is MainActivity -> 0; is DownloadsActivity -> 1; is CinemaActivity -> 2; else -> return }
   // no bar over a film that is playing in the cinema
   if (a is CinemaActivity && a.window.attributes.flags and WindowManager.LayoutParams.FLAG_FULLSCREEN != 0) return
@@ -78,6 +107,7 @@ fun attachNav(a: Activity) {
     val found = ArrayList<View>()
     page.findViewsWithText(found, a.tr("باز کردن", "Open"), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
     found.forEach { (it.parent as? ViewGroup)?.removeView(it) }
+    sizeFolders(a, page)
   }
   page.setPadding(page.paddingLeft, page.paddingTop, page.paddingRight, a.dp(if (tab == 1) 146 else 84))
   if (tab == 1) {
