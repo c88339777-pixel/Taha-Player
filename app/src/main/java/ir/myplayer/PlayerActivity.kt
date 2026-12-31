@@ -128,7 +128,7 @@ class PlayerActivity : Activity() {
   // smoothness
   private var fps = 0f
   private var lastPts = -1L
-  private var medianUs = 0L
+  private var medianFrameDeltaUs = 0L
   private val deltas = ArrayList<Long>()
   private var samplesSinceFpsUpdate = 0
   // Independent playback-clock and renderer-callback measurements. These do not
@@ -186,13 +186,13 @@ class PlayerActivity : Activity() {
           samplesSinceFpsUpdate++
           if (deltas.size >= 31 && samplesSinceFpsUpdate >= 15) {
             samplesSinceFpsUpdate = 0
-            medianUs = deltas.sorted()[deltas.size / 2]
+            medianFrameDeltaUs = deltas.sorted()[deltas.size / 2]
           }
         }
       }
       lastPts = pts
     }
-    if (medianUs > 0) handler.post { fps = 1_000_000f / medianUs }
+    if (medianFrameDeltaUs > 0) handler.post { fps = 1_000_000f / medianFrameDeltaUs }
   }
 
   private fun onDrops(count: Int) {
