@@ -130,6 +130,14 @@ class PlayerActivity : Activity() {
   private var lastPts = -1L
   private val deltas = ArrayList<Long>()
   private var samplesSinceFpsUpdate = 0
+  // Independent playback-clock and renderer-callback measurements. These do not
+  // claim to measure photons on screen; they help isolate clock drift from pacing.
+  @Volatile private var playbackClockRate = Double.NaN
+  private var clockSamplePositionMs = -1L
+  private var clockSampleElapsedMs = -1L
+  @Volatile private var metadataCallbacksPerSecond = 0f
+  private var metadataWindowStartMs = 0L
+  private var metadataWindowCount = 0
   @Volatile private var droppedFramesTotal = 0L
   @Volatile private var processingOffsetAverageUs = Double.NaN
   @Volatile private var processingOffsetSamples = 0L
@@ -159,8 +167,16 @@ class PlayerActivity : Activity() {
   // Measure source timestamp cadence continuously. Media3's VideoFrameReleaseHelper owns
   // VSync alignment and Surface frame-rate signaling; do not override it from the UI thread.
   private val frameClock = VideoFrameMetadataListener { pts, _, _, _ ->
-    var medianUs = -1L
+    val callbackNow = SystemClock.elapsedRealtime()
     synchronized(deltas) {
+      if (metadataWindowStartMs == 0L) metadataWindowStartMs = callbackNow
+      metadataWindowCount++
+      val callbackElapsed = callbackNow - metadataWindowStartMs
+      if (callbackElapsed >= 1000L) {
+        metadataCallbacksPerSecond = metadataWindowCount * 1000f / callbackElapsed
+        metadataWindowCount = 0
+        metadataWindowStartMs = callbackNow
+      }
       if (lastPts >= 0 && pts > lastPts) {
         val delta = pts - lastPts
         if (delta in 5_000L..200_000L) {
@@ -304,6 +320,8 @@ class PlayerActivity : Activity() {
         val fresh = key != currentKey
         if (fresh) {
           fps = 0f; droppedFramesTotal = 0; processingOffsetAverageUs = Double.NaN; processingOffsetSamples = 0; decoderInitializationMs = -1; decoderName = ""
+          playbackClockRate = Double.NaN; clockSamplePositionMs = -1L; clockSampleElapsedMs = -1L
+          metadataCallbacksPerSecond = 0f; metadataWindowStartMs = 0L; metadataWindowCount = 0
           synchronized(deltas) { lastPts = -1; deltas.clear(); samplesSinceFpsUpdate = 0 }
           currentKey = key
           pointA = -1; pointB = -1; extText = null; delayMs = 0
@@ -479,9 +497,26 @@ class PlayerActivity : Activity() {
       stats.visibility = if (live) View.VISIBLE else View.GONE
       if (live) {
         val f = player.videoFormat
-        val processing = if (processingOffsetAverageUs.isNaN()) "—" else "${processingOffsetAverageUs.toLong()}µs/frame"
-        stats.text = "${f?.width ?: "?"}×${f?.height ?: "?"}  source ${if (fps > 0) String.format(java.util.Locale.US, "%.2f", fps) else "?"}fps\n$decoderName\n" +
-          "decoder drops: $droppedFramesTotal · processing: $processing\nscreen: ${String.format(java.util.Locale.US, "%.2f", screenRate())}Hz · buffer: ${player.totalBufferedDuration / 1000}s"
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (!player.isPlaying) {
+          clockSamplePositionMs = -1L; clockSampleElapsedMs = -1L; playbackClockRate = Double.NaN
+        } else if (clockSampleElapsedMs < 0L) {
+          clockSamplePositionMs = now; clockSampleElapsedMs = nowElapsed
+        } else if (nowElapsed - clockSampleElapsedMs >= 1000L) {
+          val elapsedDelta = nowElapsed - clockSampleElapsedMs
+          val mediaDelta = now - clockSamplePositionMs
+          val speed = player.playbackParameters.speed.toDouble().coerceAtLeast(0.01)
+          playbackClockRate = mediaDelta.toDouble() / elapsedDelta / speed
+          clockSamplePositionMs = now; clockSampleElapsedMs = nowElapsed
+        }
+        // Media3 processing offset is signed scheduling headroom, not decode duration.
+        val offset = if (processingOffsetAverageUs.isNaN()) "—" else
+          String.format(java.util.Locale.US, "%+.1fms (%d)", processingOffsetAverageUs / 1000.0, processingOffsetSamples)
+        val clock = if (playbackClockRate.isNaN()) "—" else
+          String.format(java.util.Locale.US, "%.3fx", playbackClockRate)
+        val callbacks = String.format(java.util.Locale.US, "%.1f/s", metadataCallbacksPerSecond)
+        stats.text = "${f?.width ?: "?"}×${f?.height ?: "?"}  source PTS ${if (fps > 0) String.format(java.util.Locale.US, "%.2f", fps) else "?"}fps\n$decoderName\n" +
+          "decoder drops: $droppedFramesTotal · PTS callbacks: $callbacks\nclock rate: $clock · processing offset: $offset\nscreen: ${String.format(java.util.Locale.US, "%.2f", screenRate())}Hz · buffer: ${player.totalBufferedDuration / 1000}s"
       }
     }
 
