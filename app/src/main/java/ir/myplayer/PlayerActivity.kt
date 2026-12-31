@@ -129,6 +129,7 @@ class PlayerActivity : Activity() {
   private var fps = 0f
   private var lastPts = -1L
   private val deltas = ArrayList<Long>()
+  private var samplesSinceFpsUpdate = 0
   @Volatile private var droppedFramesTotal = 0L
   @Volatile private var processingOffsetAverageUs = Double.NaN
   @Volatile private var processingOffsetSamples = 0L
@@ -165,7 +166,11 @@ class PlayerActivity : Activity() {
         if (delta in 5_000L..200_000L) {
           if (deltas.size == 120) deltas.removeAt(0)
           deltas.add(delta)
-          if (deltas.size >= 31 && deltas.size % 15 == 0) medianUs = deltas.sorted()[deltas.size / 2]
+          samplesSinceFpsUpdate++
+          if (deltas.size >= 31 && samplesSinceFpsUpdate >= 15) {
+            samplesSinceFpsUpdate = 0
+            medianUs = deltas.sorted()[deltas.size / 2]
+          }
         }
       }
       lastPts = pts
@@ -246,9 +251,10 @@ class PlayerActivity : Activity() {
         if (frameCount <= 0) return
         val sampleAverage = totalProcessingOffsetUs.toDouble() / frameCount
         val previousSamples = processingOffsetSamples
+        val combinedSamples = previousSamples + frameCount
         processingOffsetAverageUs = if (previousSamples == 0L) sampleAverage
-          else processingOffsetAverageUs * 0.8 + sampleAverage * 0.2
-        processingOffsetSamples = previousSamples + frameCount
+          else (processingOffsetAverageUs * previousSamples + totalProcessingOffsetUs.toDouble()) / combinedSamples
+        processingOffsetSamples = combinedSamples
       }
     })
     view.player = player; view.useController = false
@@ -295,8 +301,8 @@ class PlayerActivity : Activity() {
         val key = m?.mediaId ?: return
         val fresh = key != currentKey
         if (fresh) {
-          fps = 0f; droppedFramesTotal = 0; processingOffsetAverageUs = Double.NaN; processingOffsetSamples = 0; decoderInitializationMs = -1
-          synchronized(deltas) { lastPts = -1; deltas.clear() }
+          fps = 0f; droppedFramesTotal = 0; processingOffsetAverageUs = Double.NaN; processingOffsetSamples = 0; decoderInitializationMs = -1; decoderName = ""
+          synchronized(deltas) { lastPts = -1; deltas.clear(); samplesSinceFpsUpdate = 0 }
           currentKey = key
           pointA = -1; pointB = -1; extText = null; delayMs = 0
           restore(key)
