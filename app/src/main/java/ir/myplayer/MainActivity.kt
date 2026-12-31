@@ -119,10 +119,11 @@ class MainActivity : Activity() {
       setImageDrawable(Icon("M 12 5 L 12 19 M 5 12 L 19 12").tint(ACCENT)); setPadding(dp(15), dp(15), dp(15), dp(15)); elevation = dp(6).toFloat()
       background = round(mix(0xFF1B212B.toInt(), ACCENT, .18f), 20); contentDescription = tr("باز کردن", "Open")
       setOnClickListener {
-        options(tr("باز کردن", "Open"), listOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link"), tr("دانلودها", "Downloads"), tr("سینما", "Cinema")), listOf(Icon.OPEN, Icon.LINK, "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20",
-          "M 4 10 L 20 10 L 20 20 L 4 20 Z M 4 10 L 3 6 L 18 3 L 19 7 Z M 8 5 L 10 9 M 13 4 L 15 8")) { w ->
+        options(tr("باز کردن", "Open"), listOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link"), tr("دانلودها", "Downloads"), tr("سینما", "Cinema"), tr("سرعت انیمیشن", "Animation speed")), listOf(Icon.OPEN, Icon.LINK, "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20",
+          "M 4 10 L 20 10 L 20 20 L 4 20 Z M 4 10 L 3 6 L 18 3 L 19 7 Z M 8 5 L 10 9 M 13 4 L 15 8", "M 13 3 L 5 14 L 11 14 L 10 21 L 19 10 L 13 10 Z")) { w ->
           if (w == 2) startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
           else if (w == 3) startActivity(Intent(this@MainActivity, CinemaActivity::class.java))
+          else if (w == 4) chooseSpeed()
           else if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) else openLink()
         }
       }
@@ -313,6 +314,18 @@ class MainActivity : Activity() {
     grid.setOnItemLongClickListener { _, _, i, _ -> if (folders) false else { if (chosen.isEmpty()) menu(files[i]) else toggle(files[i]); true } }
   }
 
+  // 0 relaxed, 1 balanced, 2 fast
+  private fun duration() = longArrayOf(700, 500, 320)[prefs.getInt("anim", 1).coerceIn(0, 2)]
+
+  private fun chooseSpeed() {
+    val names = listOf(tr("آرام", "Relax"), tr("متعادل", "Balance"), tr("سریع", "Fast"))
+    val now = prefs.getInt("anim", 1)
+    val done = "M 5 12 L 10 17 L 19 7"
+    options(tr("سرعت انیمیشن", "Animation speed"), names, names.indices.map { if (it == now) done else "M 11 12 L 13 12" }) { w ->
+      prefs.edit().putInt("anim", w).apply()
+    }
+  }
+
   // both pages move together, like switching folders in Telegram; a picture stands in for the old page
   private fun slide(way: Int, change: () -> Unit) {
     val w = grid.width
@@ -330,9 +343,10 @@ class MainActivity : Activity() {
     val side = way * (if (isFa) -1 else 1)
     change()
     grid.translationX = from + side * w
-    val curve = android.view.animation.DecelerateInterpolator(2.2f)
-    grid.animate().translationX(0f).setDuration(320).setInterpolator(curve)
-    old.animate().translationX(old.translationX - from - side * w).setDuration(320).setInterpolator(curve).withEndAction { screen.removeView(old) }
+    // eases in and out, so the start is not a jump
+    val curve = android.view.animation.PathInterpolator(.3f, 0f, .2f, 1f)
+    grid.animate().translationX(0f).setDuration(duration()).setInterpolator(curve)
+    old.animate().translationX(old.translationX - from - side * w).setDuration(duration()).setInterpolator(curve).withEndAction { screen.removeView(old) }
   }
 
   private var downX = 0f
@@ -356,7 +370,7 @@ class MainActivity : Activity() {
         else if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
           dragging = false
           if (e.actionMasked == MotionEvent.ACTION_UP && dx * back > grid.width / 4) slide(-1) { folder = null; show() }
-          else grid.animate().translationX(0f).setDuration(220)
+          else grid.animate().translationX(0f).setDuration(duration() / 2)
         }
         return true
       }
