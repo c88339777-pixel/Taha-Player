@@ -34,18 +34,17 @@ import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.SSLSocketFactory
 import kotlin.concurrent.thread
 
-fun addCinemaSwitch(a: Activity) {
-  val screen = a.findViewById<FrameLayout>(android.R.id.content)
-  if (screen.findViewWithTag<View>("cinema") != null) return
-  val key = a.label("🎬 " + a.tr("سینما", "Cinema"), 16f).apply {
-    tag = "cinema"
-    setTypeface(null, Typeface.BOLD); setTextColor(ACCENT); gravity = Gravity.CENTER; elevation = a.dp(5).toFloat()
-    setPadding(a.dp(20), 0, a.dp(20), 0)
-    background = GradientDrawable().apply { setColor((ACCENT and 0xFFFFFF) or (0x33 shl 24)); cornerRadius = a.dp(20).toFloat() }
-    setOnClickListener { a.startActivity(Intent(a, CinemaActivity::class.java)) }
-  }
-  screen.addView(key, FrameLayout.LayoutParams(-2, a.dp(54), Gravity.BOTTOM or Gravity.START).apply { marginStart = a.dp(20); bottomMargin = a.dp(24) })
-}
+private const val CLAP = "M 4 10 L 20 10 L 20 20 L 4 20 Z M 4 10 L 3 6 L 18 3 L 19 7 Z M 8 5 L 10 9 M 13 4 L 15 8"
+private const val CHAT = "M 4 5 L 20 5 L 20 16 L 10 16 L 5 20 L 5 16 L 4 16 Z"
+private const val CLOSE = "M 7 7 L 17 17 M 17 7 L 7 17"
+private const val SEND = "M 4 4 L 21 12 L 4 20 L 7 12 Z M 7 12 L 13 12"
+// reactions: heart, smile, surprise, thumb, star
+private val REACTIONS = listOf(
+  "M 12 20 L 3 11 L 3 7 L 7 4 L 12 8 L 17 4 L 21 7 L 21 11 Z",
+  "M 4 4 L 20 4 L 20 20 L 4 20 Z M 8 9 L 8 10 M 16 9 L 16 10 M 7 14 L 10 17 L 14 17 L 17 14",
+  "M 4 4 L 20 4 L 20 20 L 4 20 Z M 8 9 L 8 10 M 16 9 L 16 10 M 10 13 L 14 13 L 14 17 L 10 17 Z",
+  "M 4 11 L 8 11 L 8 20 L 4 20 Z M 8 11 L 12 4 L 14 5 L 13 10 L 20 10 L 18 20 L 8 20",
+  "M 12 3 L 15 9 L 21 10 L 16 14 L 18 21 L 12 17 L 6 21 L 8 14 L 3 10 L 9 9 Z")
 
 // a tiny MQTT 3.1.1 client; messages are encrypted with a key made from the room code
 class Room(code: String, private val onState: (Boolean) -> Unit, private val onMessage: (JSONObject) -> Unit) {
@@ -144,7 +143,7 @@ class CinemaActivity : Activity() {
     background = glass((ACCENT and 0xFFFFFF) or (0x2A shl 24)); setOnClickListener { f() }
   }
   private fun icon(path: String, f: () -> Unit) = ImageView(this).apply {
-    setImageDrawable(Icon(path).tint(ACCENT)); setPadding(dp(12), dp(12), dp(12), dp(12)); setOnClickListener { f() }
+    setImageDrawable(Icon(path).tint(ACCENT)); setPadding(dp(11), dp(11), dp(11), dp(11)); setOnClickListener { f() }
   }
   private fun space(top: Int = 10) = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(top), dp(16), 0) }
 
@@ -162,7 +161,8 @@ class CinemaActivity : Activity() {
       prefs.edit().putString("nick", nick).apply()
       startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
     }
-    box.addView(label("🎬 " + tr("سینما", "Cinema"), 30f).apply { setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }, space())
+    box.addView(ImageView(this).apply { setImageDrawable(Icon(CLAP).tint(ACCENT)) }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+    box.addView(label(tr("سینما", "Cinema"), 30f).apply { setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }, space())
     box.addView(label(tr("هر نفر همان فیلم را از گوشی خودش انتخاب می‌کند", "Everyone picks the same film on their own phone"), 13f).apply { gravity = Gravity.CENTER; alpha = .75f }, space())
     box.addView(name, space(20))
     box.addView(pill(tr("ساخت اتاق", "Create a room")) {
@@ -202,13 +202,23 @@ class CinemaActivity : Activity() {
 
   private fun time(ms: Long): String { val s = ms.coerceAtLeast(0) / 1000; return "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) }
 
+  private fun closeChat() {
+    panel.visibility = View.GONE
+    getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(panel.windowToken, 0)
+    fullScreen()
+  }
+
   // the chat floats over the film: at the side when wide, at the top when tall so the keyboard does not cover it
   private fun toggleChat() {
-    if (panel.visibility == View.VISIBLE) { panel.visibility = View.GONE; return }
+    if (panel.visibility == View.VISIBLE) { closeChat(); return }
     val wide = root.width > root.height
     panel.layoutParams = FrameLayout.LayoutParams(if (wide) root.width * 2 / 5 else -1, if (wide) -1 else root.height / 2,
       if (wide) Gravity.RIGHT else Gravity.TOP).apply { setMargins(dp(10), dp(if (wide) 10 else 70), dp(10), dp(10)) }
     panel.visibility = View.VISIBLE
+  }
+
+  @Deprecated("back") override fun onBackPressed() {
+    if (player != null && panel.visibility == View.VISIBLE) closeChat() else super.onBackPressed()
   }
 
   private fun enter(uri: Uri) {
@@ -218,18 +228,23 @@ class CinemaActivity : Activity() {
     player = p
     root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); layoutDirection = View.LAYOUT_DIRECTION_LTR }
     root.addView(PlayerView(this).apply { this.player = p; useController = false }, FrameLayout.LayoutParams(-1, -1))
-    root.setOnClickListener { if (controls.visibility == View.VISIBLE) controls.visibility = View.GONE else show() }
+    // a tap on the film closes the chat first
+    root.setOnClickListener {
+      if (panel.visibility == View.VISIBLE) closeChat()
+      else if (controls.visibility == View.VISIBLE) { controls.visibility = View.GONE }
+      else { show() }
+    }
 
     controls = FrameLayout(this)
     val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = glass(0x99000000.toInt()) }
     top.addView(icon("M 15 5 L 8 12 L 15 19") { finish() }, dp(48), dp(48))
     seats = white(tr("در حال اتصال…", "Connecting…"), 13f)
     top.addView(seats, LinearLayout.LayoutParams(0, -2, 1f))
-    top.addView(white(code + " ⧉", 14f).apply {
+    top.addView(white(code, 14f).apply {
       setTextColor(ACCENT)
       setOnClickListener { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("code", code)) }
     })
-    top.addView(white("💬", 22f).apply { setOnClickListener { toggleChat() } })
+    top.addView(icon(CHAT) { toggleChat() }, dp(48), dp(48))
     controls.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(12), dp(12), dp(12), 0) })
 
     val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = glass(0x99000000.toInt()) }
@@ -254,17 +269,19 @@ class CinemaActivity : Activity() {
     root.addView(controls)
 
     panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; background = glass(0xCC10141A.toInt()); isClickable = true; setPadding(dp(8), dp(8), dp(8), dp(8)) }
-    val faces = LinearLayout(this).apply { gravity = Gravity.CENTER }
-    listOf("😂", "😍", "😱", "👏", "🍿").forEach { e -> faces.addView(white(e, 22f).apply { setOnClickListener { send("e", e); float(e) } }) }
+    val faces = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+    faces.addView(icon(CLOSE) { closeChat() }, dp(44), dp(44))
+    faces.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+    REACTIONS.forEachIndexed { i, path -> faces.addView(icon(path) { send("e", "$i"); float("$i") }, dp(44), dp(44)) }
     chat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     scroll = ScrollView(this).apply { addView(chat) }
     val message = field("", tr("پیام…", "Message…")).apply { setTextColor(Color.WHITE); setHintTextColor(0x99FFFFFF.toInt()) }
     val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     row.addView(message, LinearLayout.LayoutParams(0, -2, 1f))
-    row.addView(pill("➤") {
+    row.addView(icon(SEND) {
       val m = message.text.toString().trim().take(500)
       if (m.isNotEmpty()) { send("c", m); say(nick, m); message.setText("") }
-    })
+    }, dp(48), dp(48))
     panel.addView(faces)
     panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
     panel.addView(row)
@@ -301,7 +318,7 @@ class CinemaActivity : Activity() {
         send("s")
       }
     })
-    room = Room(code, { ok -> runOnUiThread { if (ok) { seats.text = "🍿 $nick"; send("hi") } else seats.text = tr("اتصال قطع شد…", "Reconnecting…") } },
+    room = Room(code, { ok -> runOnUiThread { if (ok) { seats.text = nick; send("hi") } else seats.text = tr("اتصال قطع شد…", "Reconnecting…") } },
       { o -> runOnUiThread { receive(o) } })
   }
 
@@ -336,7 +353,7 @@ class CinemaActivity : Activity() {
         }
       }
     }
-    seats.text = (listOf(nick) + people.values).joinToString("  ") { "🍿 $it" }
+    seats.text = (listOf(nick) + people.values).joinToString("  ·  ")
   }
 
   // a new message also shows briefly over the film while the chat is closed
@@ -354,9 +371,10 @@ class CinemaActivity : Activity() {
     }
   }
 
-  private fun float(e: String) {
-    val face = white(e.take(4), 36f)
-    root.addView(face, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+  private fun float(index: String) {
+    val path = REACTIONS.getOrNull(index.toIntOrNull() ?: return) ?: return
+    val face = ImageView(this).apply { setImageDrawable(Icon(path).tint(ACCENT)) }
+    root.addView(face, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
     face.translationX = (-dp(120)..dp(120)).random().toFloat()
     face.animate().translationY(-dp(220).toFloat()).alpha(0f).setDuration(1600).withEndAction { root.removeView(face) }
   }
