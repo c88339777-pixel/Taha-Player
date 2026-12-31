@@ -42,8 +42,12 @@ fun attachNav(a: Activity) {
       orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isFocusable = true
       setOnClickListener { if (i != tab) switchTab(a, i) }
     }
-    cell.addView(ImageView(a).apply { setImageDrawable(Icon(item.second).tint(color)) }, a.dp(24), a.dp(24))
-    cell.addView(a.label(item.first, 12f).apply { setTextColor(color); gravity = Gravity.CENTER })
+    cell.addView(ImageView(a).apply { setImageDrawable(Icon(item.second).tint(color)) }, LinearLayout.LayoutParams(a.dp(24), a.dp(24)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+    val name = a.label(item.first, 12f).apply {
+      setTextColor(color); setPadding(0, a.dp(2), 0, 0); maxLines = 1
+      textAlignment = View.TEXT_ALIGNMENT_CENTER; gravity = Gravity.CENTER_HORIZONTAL
+    }
+    cell.addView(name, LinearLayout.LayoutParams(-1, -2))
     row.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
   }
   bar.addView(row, FrameLayout.LayoutParams(-1, -1))
