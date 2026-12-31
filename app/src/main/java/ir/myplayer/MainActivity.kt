@@ -51,6 +51,7 @@ class MainActivity : Activity() {
   private var query = ""
   private var shown = ""
   private lateinit var plus: ImageView
+  private lateinit var screen: FrameLayout
   private lateinit var grid: GridView
   private lateinit var title: TextView
   private lateinit var resume: TextView
@@ -111,15 +112,17 @@ class MainActivity : Activity() {
       setCompoundDrawablesRelative(mark, null, null, null)
       setOnClickListener { prefs.getString("last", null)?.let { play(arrayListOf(Uri.parse(it)), 0) } }
     }
-    val screen = FrameLayout(this)
+    screen = FrameLayout(this)
     screen.addView(root, FrameLayout.LayoutParams(-1, -1))
     // opening a file or a link stays one tap away, next to Resume
     plus = ImageView(this).apply {
       setImageDrawable(Icon("M 12 5 L 12 19 M 5 12 L 19 12").tint(ACCENT)); setPadding(dp(15), dp(15), dp(15), dp(15)); elevation = dp(6).toFloat()
       background = round(mix(0xFF1B212B.toInt(), ACCENT, .18f), 20); contentDescription = tr("باز کردن", "Open")
       setOnClickListener {
-        options(tr("باز کردن", "Open"), listOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link"), tr("دانلودها", "Downloads")), listOf(Icon.OPEN, Icon.LINK, "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20")) { w ->
+        options(tr("باز کردن", "Open"), listOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link"), tr("دانلودها", "Downloads"), tr("سینما", "Cinema")), listOf(Icon.OPEN, Icon.LINK, "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20",
+          "M 4 10 L 20 10 L 20 20 L 4 20 Z M 4 10 L 3 6 L 18 3 L 19 7 Z M 8 5 L 10 9 M 13 4 L 15 8")) { w ->
           if (w == 2) startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
+          else if (w == 3) startActivity(Intent(this@MainActivity, CinemaActivity::class.java))
           else if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) else openLink()
         }
       }
@@ -303,18 +306,62 @@ class MainActivity : Activity() {
     // with a remote the list must hold the focus, or the arrows never reach it
     if (query.isEmpty() && packageManager.hasSystemFeature("android.software.leanback")) grid.post { grid.isFocusableInTouchMode = true; grid.requestFocus() }
     grid.setOnItemClickListener { _, _, i, _ ->
-      if (folders) { folder = names[i]; query = ""; show(); grid.setSelection(0); enter(1) }
+      if (folders) slide(1) { folder = names[i]; query = ""; show(); grid.setSelection(0) }
       else if (chosen.isNotEmpty()) toggle(files[i])
       else play(ArrayList(files.map { it.uri }), i)
     }
     grid.setOnItemLongClickListener { _, _, i, _ -> if (folders) false else { if (chosen.isEmpty()) menu(files[i]) else toggle(files[i]); true } }
   }
 
-  // a folder slides in from the side it was opened toward, and back the other way
-  private fun enter(way: Int) {
+  // both pages move together, like switching folders in Telegram; a picture stands in for the old page
+  private fun slide(way: Int, change: () -> Unit) {
+    val w = grid.width
+    if (w <= 0 || grid.height <= 0) { change(); return }
     grid.animate().cancel()
-    grid.alpha = 0f; grid.translationX = way * (if (isFa) -1 else 1) * dp(48).toFloat()
-    grid.animate().alpha(1f).translationX(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+    val from = grid.translationX
+    val picture = Bitmap.createBitmap(w, grid.height, Bitmap.Config.ARGB_8888)
+    grid.draw(Canvas(picture))
+    val at = IntArray(2).also { grid.getLocationInWindow(it) }
+    val base = IntArray(2).also { screen.getLocationInWindow(it) }
+    val old = ImageView(this).apply { setImageBitmap(picture) }
+    screen.addView(old, 1, FrameLayout.LayoutParams(w, grid.height, Gravity.TOP or Gravity.LEFT))
+    old.x = (at[0] - base[0]).toFloat()
+    old.y = (at[1] - base[1]).toFloat()
+    val side = way * (if (isFa) -1 else 1)
+    change()
+    grid.translationX = from + side * w
+    val curve = android.view.animation.DecelerateInterpolator(2.2f)
+    grid.animate().translationX(0f).setDuration(320).setInterpolator(curve)
+    old.animate().translationX(old.translationX - from - side * w).setDuration(320).setInterpolator(curve).withEndAction { screen.removeView(old) }
+  }
+
+  private var downX = 0f
+  private var downY = 0f
+  private var dragging = false
+
+  // inside a folder the page follows the finger and goes back when pulled far enough
+  override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+    val back = if (isFa) -1f else 1f
+    if (e.actionMasked == MotionEvent.ACTION_DOWN) { downX = e.rawX; downY = e.rawY; dragging = false }
+    if (folder != null && chosen.isEmpty()) {
+      val dx = e.rawX - downX
+      if (!dragging && e.actionMasked == MotionEvent.ACTION_MOVE && dx * back > ViewConfiguration.get(this).scaledTouchSlop * 2 &&
+        Math.abs(dx) > 1.5f * Math.abs(e.rawY - downY)) {
+        dragging = true
+        val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+        super.dispatchTouchEvent(cancel); cancel.recycle()
+      }
+      if (dragging) {
+        if (e.actionMasked == MotionEvent.ACTION_MOVE) grid.translationX = back * Math.max(0f, dx * back)
+        else if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+          dragging = false
+          if (e.actionMasked == MotionEvent.ACTION_UP && dx * back > grid.width / 4) slide(-1) { folder = null; show() }
+          else grid.animate().translationX(0f).setDuration(220)
+        }
+        return true
+      }
+    }
+    return super.dispatchTouchEvent(e)
   }
 
   private fun menu(v: Video) {
@@ -451,5 +498,5 @@ class MainActivity : Activity() {
     play(arrayListOf(u), 0)
   }
   override fun onDestroy() { super.onDestroy(); pool.shutdownNow() }
-  @Deprecated("back") override fun onBackPressed() { if (chosen.isNotEmpty()) { chosen.clear(); show() } else if (folder != null) { folder = null; show(); enter(-1) } else super.onBackPressed() }
+  @Deprecated("back") override fun onBackPressed() { if (chosen.isNotEmpty()) { chosen.clear(); show() } else if (folder != null) slide(-1) { folder = null; show() } else super.onBackPressed() }
 }

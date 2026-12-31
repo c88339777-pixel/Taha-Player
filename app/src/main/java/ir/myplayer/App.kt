@@ -8,7 +8,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
-import android.os.Bundle
 import android.widget.Toast
 import java.io.File
 
@@ -23,16 +22,6 @@ class App : Application() {
       runCatching { File(filesDir, "crash.txt").writeText(header() + e.stackTraceToString().take(12000)) }
       before?.uncaughtException(t, e)
     }
-    // the switch to the cinema sits on the first page of the app
-    registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-      override fun onActivityResumed(a: Activity) { if (a is MainActivity) addCinemaSwitch(a) }
-      override fun onActivityCreated(a: Activity, b: Bundle?) {}
-      override fun onActivityStarted(a: Activity) {}
-      override fun onActivityPaused(a: Activity) {}
-      override fun onActivityStopped(a: Activity) {}
-      override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
-      override fun onActivityDestroyed(a: Activity) {}
-    })
   }
 }
 
