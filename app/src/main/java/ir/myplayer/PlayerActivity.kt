@@ -128,6 +128,7 @@ class PlayerActivity : Activity() {
   // smoothness
   private var fps = 0f
   private var lastPts = -1L
+  private var medianUs = 0L
   private val deltas = ArrayList<Long>()
   private var samplesSinceFpsUpdate = 0
   // Independent playback-clock and renderer-callback measurements. These do not
