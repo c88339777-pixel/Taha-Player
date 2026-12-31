@@ -37,7 +37,7 @@ import kotlin.concurrent.thread
 fun addCinemaSwitch(a: Activity) {
   val screen = a.findViewById<FrameLayout>(android.R.id.content)
   if (screen.findViewWithTag<View>("cinema") != null) return
-  val key = a.label("🎬 " + tr("سینما", "Cinema"), 16f).apply {
+  val key = a.label("🎬 " + a.tr("سینما", "Cinema"), 16f).apply {
     tag = "cinema"
     setTypeface(null, Typeface.BOLD); setTextColor(ACCENT); gravity = Gravity.CENTER; elevation = a.dp(5).toFloat()
     setPadding(a.dp(20), 0, a.dp(20), 0)
