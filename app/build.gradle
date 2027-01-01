@@ -45,5 +45,5 @@ dependencies {
   implementation 'androidx.media3:media3-exoplayer-rtsp:1.11.2'
   implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1'
   // Isolated FFmpeg demuxing API for exporting embedded text subtitle tracks.
-  implementation 'cn.enaium.ffmpeg:libavformat-kmp:1.0.3-fixed.9.1.0'
+  implementation 'cn.enaium.ffmpeg:libavformat-kmp:1.0.1-fixed.9.0.2'
 }

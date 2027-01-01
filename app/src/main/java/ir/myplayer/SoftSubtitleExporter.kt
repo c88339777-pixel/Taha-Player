@@ -16,6 +16,7 @@ import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import kotlin.math.roundToLong
 
 /**
@@ -157,8 +158,8 @@ object SoftSubtitleExporter {
 
   private fun assDialogueText(value: String): String {
     val line = if (value.startsWith("Dialogue:", true)) value.substringAfter(':').trimStart() else value
-    val fields = line.split(',', limit = 10)
-    val payload = if (fields.size == 10) fields.last() else line
+    val fields = line.split(',', limit = 9)
+    val payload = if (fields.size >= 9) fields.last() else line
     return payload
       .replace(Regex("\\{[^}]*}"), "")
       .replace("\\N", "\n")
@@ -174,7 +175,7 @@ object SoftSubtitleExporter {
     val minutes = (ms / 60_000L) % 60L
     val seconds = (ms / 1_000L) % 60L
     val millis = ms % 1_000L
-    return "%02d:%02d:%02d,%03d".format(hours, minutes, seconds, millis)
+    return String.format(Locale.US, "%02d:%02d:%02d,%03d", hours, minutes, seconds, millis)
   }
 
   /**
