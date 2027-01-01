@@ -1,21 +1,21 @@
 package ir.myplayer
 
 import android.app.Activity
-import android.content.Intent
-import android.graphics.Typeface
+import android.app.AlertDialog
+import android.graphics.Color
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
-import android.os.Bundle
-import android.view.WindowManager
+import android.view.View
+import android.view.ViewGroup
 import android.widget.*
-import java.nio.ByteBuffer
+import androidx.media3.common.MimeTypes
 import java.nio.ByteOrder
-import java.nio.charset.Charset
 import kotlin.math.ln
 
+// subtitle timing is fixed on the phone itself, from the player's subtitle menu
 private const val BIN_US = 100_000L
 private const val MAX_BINS = 24000 // the first 40 minutes are enough
 private val TIME = Regex("(\\d+):(\\d\\d):(\\d\\d)[,.](\\d{1,3})")
@@ -25,15 +25,10 @@ private fun millis(m: MatchResult): Long {
   return h.toLong() * 3600000 + min.toLong() * 60000 + s.toLong() * 1000 + f.padEnd(3, '0').toLong()
 }
 
-private fun stamp(ms: Long): String {
+private fun stamp(ms: Long, sep: Char): String {
   val t = ms.coerceAtLeast(0)
-  return String.format(java.util.Locale.US, "%02d:%02d:%02d,%03d", t / 3600000, t / 60000 % 60, t / 1000 % 60, t % 1000)
+  return String.format(java.util.Locale.US, "%02d:%02d:%02d%c%03d", t / 3600000, t / 60000 % 60, t / 1000 % 60, sep, t % 1000)
 }
-
-// Persian subtitle files are often windows-1256
-private fun decodeText(b: ByteArray): String = runCatching {
-  Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(b)).toString()
-}.getOrElse { String(b, Charset.forName("windows-1256")) }.removePrefix("\uFEFF")
 
 // loudness of the voice band for every 100 ms of the first audio track
 private fun loudness(a: Activity, video: Uri, progress: (Int) -> Unit): FloatArray {
@@ -142,77 +137,77 @@ private fun match(db: FloatArray, cues: List<Pair<Long, Long>>): Match {
   return Match(topScale, topShift * 100L, top > 0 && top > second * 1.15)
 }
 
-// fixes the timing of an .srt file by listening to the film, on the phone itself
-class SubSyncActivity : Activity() {
-  private var video: Uri? = null
-  private var subtitle: Uri? = null
-  private var result: String? = null
-  private var worker: Thread? = null
-  private lateinit var status: TextView
+// the player keeps these private; the release build is not minified, so the names stay
+private fun Activity.member(name: String) = javaClass.getDeclaredField(name).apply { isAccessible = true }
 
-  override fun onCreate(b: Bundle?) {
-    applyLook()
-    super.onCreate(b)
-    val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(32)) }
-    page.addView(label(tr("هماهنگ‌سازی زیرنویس", "Subtitle sync"), 24f).apply { setTypeface(null, Typeface.BOLD) })
-    page.addView(label(tr("رایگان، آفلاین و بدون مصرف توکن", "Free, offline, no tokens"), 14f).apply { alpha = .6f })
-    fun row(text: String, f: () -> Unit) = Button(this).apply { this.text = text; isAllCaps = false; setOnClickListener { f() }; page.addView(this, -1, dp(56)) }
-    row(tr("۱. انتخاب فیلم", "1. Choose the video")) { pick(1) }
-    row(tr("۲. انتخاب زیرنویس srt", "2. Choose the .srt file")) { pick(2) }
-    row(tr("۳. هماهنگ کن", "3. Synchronize")) { start() }
-    status = label("", 15f).apply { setPadding(0, dp(16), 0, 0) }
-    page.addView(status)
-    setContentView(ScrollView(this).apply { addView(page) })
-  }
+private fun findText(v: View, text: String): TextView? {
+  if (v is TextView && v.text?.toString() == text) return v
+  if (v is ViewGroup) for (i in 0 until v.childCount) findText(v.getChildAt(i), text)?.let { return it }
+  return null
+}
 
-  private fun pick(code: Int) {
-    if (worker?.isAlive == true) return
-    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(if (code == 1) "video/*" else "*/*"), code)
-  }
-
-  override fun onActivityResult(code: Int, res: Int, data: Intent?) {
-    val uri = data?.data
-    if (res != RESULT_OK || uri == null) return
-    when (code) {
-      1 -> { video = uri; status.text = tr("فیلم انتخاب شد", "Video chosen") }
-      2 -> { subtitle = uri; status.text = tr("زیرنویس انتخاب شد", "Subtitle chosen") }
-      3 -> runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(("\uFEFF" + result).toByteArray()) } }
-        .onSuccess { status.text = tr("ذخیره شد. این فایل را در پلیر به‌عنوان زیرنویس انتخاب کنید.", "Saved. Load this file as the subtitle in the player.") }
-        .onFailure { status.text = it.message }
+// adds "automatic sync" under "open file" whenever the subtitle menu is shown
+fun attachSubSync(a: Activity) {
+  val root = a.window.decorView
+  if (root.getTag(android.R.id.content) != null) return
+  root.setTag(android.R.id.content, true)
+  root.viewTreeObserver.addOnGlobalLayoutListener {
+    var row: View = findText(root, a.tr("باز کردن فایل", "Open")) ?: return@addOnGlobalLayoutListener
+    while (true) {
+      val p = row.parent as? ViewGroup ?: return@addOnGlobalLayoutListener
+      if (p is LinearLayout && p.orientation == LinearLayout.VERTICAL) {
+        if (p.findViewWithTag<View>("subsync") == null) {
+          val item = a.label(a.tr("✨ هماهنگ‌سازی خودکار با فیلم", "✨ Sync with the film"), 16f).apply {
+            tag = "subsync"; setTextColor(Color.WHITE); isFocusable = true
+            setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
+            setOnClickListener { sync(a) }
+          }
+          p.addView(item, p.indexOfChild(row) + 1)
+        }
+        return@addOnGlobalLayoutListener
+      }
+      row = p
     }
   }
+}
 
-  private fun start() {
-    val v = video
-    val s = subtitle
-    if (v == null || s == null || worker?.isAlive == true) return
-    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+private fun sync(a: Activity) {
+  fun say(s: String) = Toast.makeText(a, s, Toast.LENGTH_LONG).show()
+  runCatching {
+    val text = a.member("extText").get(a) as String?
+    if (text == null || a.member("extMime").get(a) == MimeTypes.TEXT_SSA) {
+      say(a.tr("اول یک فایل زیرنویس srt یا vtt باز کنید", "Open an .srt or .vtt subtitle file first"))
+      return
+    }
+    val key = a.member("currentKey").get(a) as String
+    val lines = text.lines()
+    val cues = lines.filter { it.contains("-->") }.mapNotNull { line ->
+      val t = TIME.findAll(line).toList()
+      if (t.size < 2) null else millis(t[0]) to millis(t[1])
+    }
+    require(cues.size >= 10) { a.tr("زیرنویس خیلی کوتاه است", "The subtitle is too short") }
+    var worker: Thread? = null
+    val title = a.tr("در حال گوش دادن به فیلم", "Listening to the film")
+    val dialog = AlertDialog.Builder(a).setMessage(title).setCancelable(false)
+      .setNegativeButton(android.R.string.cancel) { _, _ -> worker?.interrupt() }.show()
     worker = Thread {
-      runCatching {
-        val text = decodeText(contentResolver.openInputStream(s)!!.use { it.readBytes() })
-        val lines = text.lines()
-        val cues = lines.filter { it.contains("-->") }.mapNotNull { line ->
-          val t = TIME.findAll(line).toList()
-          if (t.size < 2) null else millis(t[0]) to millis(t[1])
-        }
-        require(cues.size >= 10) { tr("فایل زیرنویس srt معتبر نیست", "Not a valid .srt file") }
-        val found = match(loudness(this, v) { p -> runOnUiThread { status.text = tr("در حال گوش دادن به فیلم: ", "Listening to the film: ") + "$p%" } }, cues)
-        val fixed = lines.joinToString("\r\n") { line ->
-          if (!line.contains("-->")) line else TIME.replace(line) { stamp((millis(it) * found.scale).toLong() + found.shiftMs) }
-        }
-        fixed to found
-      }.onSuccess { (fixed, found) ->
-        runOnUiThread {
-          if (isFinishing) return@runOnUiThread
-          result = fixed
-          val note = if (found.sure) "" else tr("\nاطمینان پایین است؛ نتیجه را بررسی کنید.", "\nLow confidence, please check the result.")
-          status.text = tr("جابه‌جایی: ", "Shift: ") + "${found.shiftMs / 1000.0} s, x${String.format(java.util.Locale.US, "%.4f", found.scale)}" + note
-          startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/x-subrip").putExtra(Intent.EXTRA_TITLE, "synced.srt"), 3)
-        }
-      }.onFailure { e -> runOnUiThread { status.text = e.message ?: e.javaClass.simpleName } }
+      val result = runCatching { match(loudness(a, Uri.parse(key)) { p -> a.runOnUiThread { dialog.setMessage("$title: $p%") } }, cues) }
+      a.runOnUiThread {
+        if (a.isDestroyed) return@runOnUiThread
+        dialog.dismiss()
+        result.onSuccess { found ->
+          // another video may have started meanwhile
+          if (a.member("currentKey").get(a) != key) return@onSuccess
+          val fixed = lines.joinToString("\n") { line ->
+            if (!line.contains("-->")) line else TIME.replace(line) { stamp((millis(it) * found.scale).toLong() + found.shiftMs, if (line.contains(',')) ',' else '.') }
+          }
+          a.member("extText").set(a, fixed)
+          a.member("delayMs").setLong(a, 0L)
+          a.javaClass.getDeclaredMethod("loadSubtitle", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(a, false)
+          val note = if (found.sure) "" else a.tr(" (اطمینان پایین)", " (low confidence)")
+          say(a.tr("هماهنگ شد: ", "Synced: ") + "${found.shiftMs / 1000.0} s" + note)
+        }.onFailure { if (it !is InterruptedException) say(it.message ?: it.javaClass.simpleName) }
+      }
     }.also { it.start() }
-  }
-
-  override fun onDestroy() { worker?.interrupt(); super.onDestroy() }
+  }.onFailure { say(it.message ?: it.javaClass.simpleName) }
 }

@@ -33,8 +33,6 @@ class LinkActivity : Activity() {
     }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(0, 0, dp(6), 0) })
     row.addView(pill(tr("پخش", "Play"), true) { play(input.text.toString().trim()) }, LinearLayout.LayoutParams(0, dp(52), 2f).apply { setMargins(dp(6), 0, 0, 0) })
     page.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-    page.addView(pill(tr("هماهنگ‌سازی زیرنویس", "Subtitle sync"), false) { startActivity(Intent(this, SubSyncActivity::class.java)) },
-      LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(12) })
     recent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     page.addView(recent, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) })
     setContentView(ScrollView(this).apply { addView(page) })
