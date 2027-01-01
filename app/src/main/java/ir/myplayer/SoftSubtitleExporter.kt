@@ -3,16 +3,24 @@ package ir.myplayer
 import cn.enaium.ffmpeg.avcodec.AvCodec
 import cn.enaium.ffmpeg.avcodec.AvCodecContext
 import cn.enaium.ffmpeg.avcodec.AvPacket
-import cn.enaium.ffmpeg.avcodec.AvSubtitle
+import cn.enaium.ffmpeg.avformat.AvioContext
+import cn.enaium.ffmpeg.avformat.AvioReadCallback
+import cn.enaium.ffmpeg.avformat.AvioSeekCallback
+import cn.enaium.ffmpeg.avformat.AvioSeekWhence
 import cn.enaium.ffmpeg.avformat.AvFormat
 import cn.enaium.ffmpeg.avformat.AvFormatContext
+import cn.enaium.ffmpeg.avutil.AvError
 import java.io.BufferedWriter
+import java.io.InputStream
 import java.io.OutputStream
 import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.roundToLong
 
 /**
- * Extracts only text subtitle streams from a direct media URL.
+ * Extracts only text subtitle streams from direct HTTP(S) media links.
+ * HTTP Range is used when available; HTTPS is handled by Android's URL stack.
  * Bitmap subtitle formats are intentionally excluded: this feature does not OCR images.
  */
 object SoftSubtitleExporter {
@@ -29,35 +37,29 @@ object SoftSubtitleExporter {
     "subviewer", "subviewer1", "stl", "ttml", "eia_608", "arib_caption"
   )
 
-  fun inspect(url: String): List<Track> {
-    require(url.startsWith("http://", true) || url.startsWith("https://", true)) {
-      "Only direct HTTP/HTTPS video links are supported"
-    }
-    AvFormat.networkInit()
-    AvFormatContext.openInput(url).use { input ->
-      input.findStreamInfo()
-      return input.streams.mapNotNull { stream ->
-        val parameters = stream.codecParameters
-        if (parameters.codecType != 3) return@mapNotNull null
-        val decoder = AvCodec.findDecoder(parameters.codecId) ?: return@mapNotNull null
-        val codec = decoder.name?.lowercase() ?: return@mapNotNull null
-        if (codec !in textCodecs) return@mapNotNull null
-        Track(
-          index = stream.index,
-          language = stream.metadata("language")?.takeIf { it.isNotBlank() } ?: "und",
-          title = stream.metadata("title").orEmpty(),
-          codec = codec
-        )
-      }
+  fun inspect(url: String): List<Track> = withInput(url) { input, source ->
+    input.findStreamInfo()
+    source.throwIfFailed()
+    input.streams.mapNotNull { stream ->
+      val parameters = stream.codecParameters
+      if (parameters.codecType != 3) return@mapNotNull null
+      val decoder = AvCodec.findDecoder(parameters.codecId) ?: return@mapNotNull null
+      val codec = decoder.name?.lowercase() ?: return@mapNotNull null
+      if (codec !in textCodecs) return@mapNotNull null
+      Track(
+        index = stream.index,
+        language = stream.metadata("language")?.takeIf { it.isNotBlank() } ?: "und",
+        title = stream.metadata("title").orEmpty(),
+        codec = codec
+      )
     }
   }
 
   fun export(url: String, streamIndex: Int, output: OutputStream): Int {
-    AvFormat.networkInit()
     val writer = BufferedWriter(OutputStreamWriter(output, Charsets.UTF_8))
-    var cues = 0
-    AvFormatContext.openInput(url).use { input ->
+    val count = withInput(url) { input, source ->
       input.findStreamInfo()
+      source.throwIfFailed()
       val stream = input.streams.firstOrNull { it.index == streamIndex }
         ?: error("Selected subtitle track is no longer available")
       val parameters = stream.codecParameters
@@ -66,6 +68,7 @@ object SoftSubtitleExporter {
         ?: error("No decoder is available for this subtitle format")
       val codecName = codec.name?.lowercase().orEmpty()
       require(codecName in textCodecs) { "This is not a supported text subtitle track" }
+      var cues = 0
       AvCodecContext.create(codec).use { decoder ->
         parameters.applyTo(decoder)
         decoder.open()
@@ -107,10 +110,46 @@ object SoftSubtitleExporter {
           }
         }
       }
+      source.throwIfFailed()
+      cues
     }
     writer.flush()
-    check(cues > 0) { "The selected text track did not contain extractable cues" }
-    return cues
+    check(count > 0) { "The selected text track did not contain extractable cues" }
+    return count
+  }
+
+  private fun <T> withInput(url: String, action: (AvFormatContext, RangeHttpInput) -> T): T {
+    require(url.startsWith("http://", true) || url.startsWith("https://", true)) {
+      "Only direct HTTP/HTTPS video links are supported"
+    }
+    AvFormat.networkInit()
+    RangeHttpInput(url).use { source ->
+      AvioContext.create(
+        bufferSize = 64 * 1024,
+        read = AvioReadCallback { buffer ->
+          try {
+            source.read(buffer)
+          } catch (failure: Throwable) {
+            source.recordFailure(failure)
+            AvError.EOF
+          }
+        },
+        seek = AvioSeekCallback { offset, whence ->
+          try {
+            source.seek(offset, whence)
+          } catch (failure: Throwable) {
+            source.recordFailure(failure)
+            -1L
+          }
+        }
+      ).use { avio ->
+        AvFormatContext.openInput(avio).use { input ->
+          input.findStreamInfo()
+          source.throwIfFailed()
+          action(input, source)
+        }
+      }
+    }
   }
 
   private fun timestampMs(value: Long, numerator: Int, denominator: Int): Long {
@@ -138,5 +177,120 @@ object SoftSubtitleExporter {
     val seconds = (ms / 1_000L) % 60L
     val millis = ms % 1_000L
     return "%02d:%02d:%02d,%03d".format(hours, minutes, seconds, millis)
+  }
+
+  /**
+   * Small seekable HTTP reader. It probes byte-range support once and fetches
+   * bounded 1 MiB windows; servers without Range fall back to one sequential GET.
+   */
+  private class RangeHttpInput(private val address: String) : AutoCloseable {
+    private val chunkSize = 1024 * 1024
+    private var position = 0L
+    private var length = -1L
+    private var rangeSupported = false
+    private var sequential: InputStream? = null
+    private var sequentialConnection: HttpURLConnection? = null
+    private var cacheStart = -1L
+    private var cache = ByteArray(0)
+    @Volatile private var failure: Throwable? = null
+
+    init {
+      val connection = connection(0L, 0L)
+      val status = connection.responseCode
+      length = connection.getHeaderField("Content-Range")
+        ?.substringAfterLast('/')?.toLongOrNull()
+        ?: connection.contentLengthLong.takeIf { it >= 0L }
+        ?: -1L
+      if (status == HttpURLConnection.HTTP_PARTIAL) {
+        rangeSupported = true
+        connection.inputStream.close()
+        connection.disconnect()
+      } else if (status == HttpURLConnection.HTTP_OK) {
+        sequentialConnection = connection
+        sequential = connection.inputStream
+      } else {
+        connection.disconnect()
+        throw java.io.IOException("HTTP server returned $status while checking byte-range support")
+      }
+    }
+
+    fun read(buffer: ByteArray): Int {
+      if (buffer.isEmpty()) return 0
+      if (!rangeSupported) {
+        val count = sequential?.read(buffer) ?: -1
+        if (count > 0) position += count
+        return if (count < 0) AvError.EOF else count
+      }
+      if (length >= 0L && position >= length) return AvError.EOF
+      if (position < cacheStart || position >= cacheStart + cache.size) loadChunk()
+      val offset = (position - cacheStart).toInt()
+      if (offset !in cache.indices) return AvError.EOF
+      val count = minOf(buffer.size, cache.size - offset)
+      cache.copyInto(buffer, 0, offset, offset + count)
+      position += count
+      return count
+    }
+
+    fun seek(offset: Long, whence: Int): Long {
+      if ((whence and AvioSeekWhence.SIZE) != 0) return length
+      val target = when (whence and 0xFFFF) {
+        AvioSeekWhence.SET -> offset
+        AvioSeekWhence.CUR -> position + offset
+        AvioSeekWhence.END -> if (length >= 0L) length + offset else -1L
+        else -> -1L
+      }
+      if (target < 0L || (length >= 0L && target > length)) return -1L
+      if (!rangeSupported && target != position) return -1L
+      position = target
+      return position
+    }
+
+    private fun loadChunk() {
+      val start = position
+      val end = if (length >= 0L) minOf(length - 1L, start + chunkSize - 1L) else start + chunkSize - 1L
+      val connection = connection(start, end)
+      try {
+        if (connection.responseCode != HttpURLConnection.HTTP_PARTIAL)
+          throw java.io.IOException("HTTP server stopped honoring byte-range requests")
+        val bytes = connection.inputStream.use { it.readBytes() }
+        if (bytes.isEmpty()) {
+          cacheStart = start
+          cache = ByteArray(0)
+          return
+        }
+        if (bytes.size > chunkSize) throw java.io.IOException("Range response exceeded the configured buffer")
+        cacheStart = start
+        cache = bytes
+      } finally {
+        connection.disconnect()
+      }
+    }
+
+    private fun connection(start: Long, end: Long): HttpURLConnection {
+      val connection = URL(address).openConnection() as HttpURLConnection
+      connection.instanceFollowRedirects = true
+      connection.connectTimeout = 15_000
+      connection.readTimeout = 30_000
+      connection.setRequestProperty("Accept-Encoding", "identity")
+      connection.setRequestProperty("User-Agent", "XylenPlayer/7.0")
+      connection.setRequestProperty("Range", "bytes=$start-$end")
+      return connection
+    }
+
+    fun recordFailure(error: Throwable) {
+      if (failure == null) failure = error
+    }
+
+    fun throwIfFailed() {
+      failure?.let { throw java.io.IOException("Network subtitle extraction failed", it) }
+    }
+
+    override fun close() {
+      runCatching { sequential?.close() }
+      sequential = null
+      sequentialConnection?.disconnect()
+      sequentialConnection = null
+      cache = ByteArray(0)
+    }
   }
 }
