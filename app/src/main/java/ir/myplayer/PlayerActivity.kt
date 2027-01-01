@@ -128,7 +128,21 @@ class PlayerActivity : Activity() {
   // smoothness
   private var fps = 0f
   private var lastPts = -1L
+  private var medianFrameDeltaUs = 0L
   private val deltas = ArrayList<Long>()
+  private var samplesSinceFpsUpdate = 0
+  // Independent playback-clock and renderer-callback measurements. These do not
+  // claim to measure photons on screen; they help isolate clock drift from pacing.
+  @Volatile private var playbackClockRate = Double.NaN
+  private var clockSamplePositionMs = -1L
+  private var clockSampleElapsedMs = -1L
+  @Volatile private var metadataCallbacksPerSecond = 0f
+  private var metadataWindowStartMs = 0L
+  private var metadataWindowCount = 0
+  @Volatile private var droppedFramesTotal = 0L
+  @Volatile private var processingOffsetAverageUs = Double.NaN
+  @Volatile private var processingOffsetSamples = 0L
+  private var decoderInitializationMs = -1L
   private var dropCount = 0
   private var dropSince = 0L
   private var warnedSoftware = false
@@ -151,38 +165,34 @@ class PlayerActivity : Activity() {
     if (id != 0) resources.getFont(id) else Typeface.DEFAULT
   }
 
+  // Measure source timestamp cadence continuously. Media3's VideoFrameReleaseHelper owns
+  // VSync alignment and Surface frame-rate signaling; do not override it from the UI thread.
   private val frameClock = VideoFrameMetadataListener { pts, _, _, _ ->
+    val callbackNow = SystemClock.elapsedRealtime()
     synchronized(deltas) {
-    if (lastPts >= 0 && pts > lastPts && pts - lastPts < 200000 && deltas.size < 41) {
-      deltas.add(pts - lastPts)
-      if (deltas.size == 41) {
-        val median = deltas.sorted()[20]
-        handler.post { fps = 1000000f / median; matchRefreshRate() }
+      if (metadataWindowStartMs == 0L) metadataWindowStartMs = callbackNow
+      metadataWindowCount++
+      val callbackElapsed = callbackNow - metadataWindowStartMs
+      if (callbackElapsed >= 1000L) {
+        metadataCallbacksPerSecond = metadataWindowCount * 1000f / callbackElapsed
+        metadataWindowCount = 0
+        metadataWindowStartMs = callbackNow
       }
+      if (lastPts >= 0 && pts > lastPts) {
+        val delta = pts - lastPts
+        if (delta in 5_000L..200_000L) {
+          if (deltas.size == 120) deltas.removeAt(0)
+          deltas.add(delta)
+          samplesSinceFpsUpdate++
+          if (deltas.size >= 31 && samplesSinceFpsUpdate >= 15) {
+            samplesSinceFpsUpdate = 0
+            medianFrameDeltaUs = deltas.sorted()[deltas.size / 2]
+          }
+        }
+      }
+      lastPts = pts
     }
-    lastPts = pts
-    }
-  }
-
-  // run the screen at a whole multiple of the video's frame rate, otherwise frames stay on screen unevenly
-  private fun matchRefreshRate() {
-    if (fps <= 0) return
-    // measured values such as 59.99 or 23.98 are close enough to the standard rates
-    val rate = if (Math.abs(fps - Math.round(fps)) < 0.1f) Math.round(fps).toFloat() else fps
-    @Suppress("DEPRECATION") val screen = windowManager.defaultDisplay
-    val current = screen.mode
-    // the slowest rate that still shows every frame evenly costs the least power
-    val saver = prefs.getBoolean("powerMax", false)
-    val best = screen.supportedModes.filter {
-      val times = Math.round(it.refreshRate / rate)
-      it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight && it.refreshRate >= 47f &&
-        (saver || times >= 1 && Math.abs(it.refreshRate - times * rate) < 0.8f)
-    }.minByOrNull { it.refreshRate }
-    if (best != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
-    // the video surface states its rate too; some phones only listen to this
-    val surface = (view.videoSurfaceView as? SurfaceView)?.holder?.surface
-    if (!saver && Build.VERSION.SDK_INT >= 30 && surface != null && surface.isValid)
-      runCatching { surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
+    if (medianFrameDeltaUs > 0) handler.post { fps = 1_000_000f / medianFrameDeltaUs }
   }
 
   private fun onDrops(count: Int) {
@@ -230,7 +240,9 @@ class PlayerActivity : Activity() {
       if (!type.startsWith("video/")) all
       else if (decoder == 1) all.filter { it.hardwareAccelerated }.ifEmpty { all }
       else if (decoder == 2) all.sortedBy { it.hardwareAccelerated }
-      else all
+      // Auto mode prefers hardware codecs while preserving the platform's order
+      // within each group. Decoder fallback remains enabled for compatibility.
+      else all.sortedByDescending { it.hardwareAccelerated }
     }
     val factory = object : DefaultRenderersFactory(this) {
       override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
@@ -238,6 +250,8 @@ class PlayerActivity : Activity() {
           .setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams).build()
     }
     val renderers = factory.setMediaCodecSelector(selector).setEnableDecoderFallback(true)
+      // Let ExoPlayer schedule renderer work around the next MediaCodec output when supported.
+      .setEnableMediaCodecVideoRendererDurationToProgressUs(true)
       .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
     player = ExoPlayer.Builder(this, renderers).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build()
     player.setAudioAttributes(AudioAttributes.DEFAULT, true)
@@ -246,8 +260,21 @@ class PlayerActivity : Activity() {
     player.addAnalyticsListener(object : AnalyticsListener {
       override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
         this@PlayerActivity.decoderName = decoderName
+        decoderInitializationMs = initializationDurationMs
       }
-      override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) { onDrops(droppedFrames) }
+      override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+        droppedFramesTotal += droppedFrames.toLong()
+        onDrops(droppedFrames)
+      }
+      override fun onVideoFrameProcessingOffset(eventTime: AnalyticsListener.EventTime, totalProcessingOffsetUs: Long, frameCount: Int) {
+        if (frameCount <= 0) return
+        val sampleAverage = totalProcessingOffsetUs.toDouble() / frameCount
+        val previousSamples = processingOffsetSamples
+        val combinedSamples = previousSamples + frameCount
+        processingOffsetAverageUs = if (previousSamples == 0L) sampleAverage
+          else (processingOffsetAverageUs * previousSamples + totalProcessingOffsetUs.toDouble()) / combinedSamples
+        processingOffsetSamples = combinedSamples
+      }
     })
     view.player = player; view.useController = false
     player.setVideoFrameMetadataListener(frameClock)
@@ -272,7 +299,6 @@ class PlayerActivity : Activity() {
           if (s.width * s.pixelWidthHeightRatio >= s.height) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
           else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
       }
-      override fun onRenderedFirstFrame() { matchRefreshRate() }
       override fun onIsPlayingChanged(on: Boolean) { chrome.setPlaying(on); keepAwake(on); poke() }
       override fun onTracksChanged(t: Tracks) {
         val video = t.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
@@ -294,7 +320,10 @@ class PlayerActivity : Activity() {
         val key = m?.mediaId ?: return
         val fresh = key != currentKey
         if (fresh) {
-          fps = 0f; synchronized(deltas) { lastPts = -1; deltas.clear() }
+          fps = 0f; droppedFramesTotal = 0; processingOffsetAverageUs = Double.NaN; processingOffsetSamples = 0; decoderInitializationMs = -1; decoderName = ""
+          playbackClockRate = Double.NaN; clockSamplePositionMs = -1L; clockSampleElapsedMs = -1L
+          metadataCallbacksPerSecond = 0f; metadataWindowStartMs = 0L; metadataWindowCount = 0
+          synchronized(deltas) { lastPts = -1; deltas.clear(); samplesSinceFpsUpdate = 0 }
           currentKey = key
           pointA = -1; pointB = -1; extText = null; delayMs = 0
           restore(key)
@@ -469,8 +498,26 @@ class PlayerActivity : Activity() {
       stats.visibility = if (live) View.VISIBLE else View.GONE
       if (live) {
         val f = player.videoFormat
-        stats.text = "${f?.width ?: "?"}×${f?.height ?: "?"}  ${if (fps > 0) Math.round(fps) else "?"}fps\n$decoderName\n" +
-          "dropped: ${player.videoDecoderCounters?.droppedBufferCount ?: 0}\nscreen: ${Math.round(screenRate())}Hz\nbuffer: ${player.totalBufferedDuration / 1000}s"
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (!player.isPlaying) {
+          clockSamplePositionMs = -1L; clockSampleElapsedMs = -1L; playbackClockRate = Double.NaN
+        } else if (clockSampleElapsedMs < 0L) {
+          clockSamplePositionMs = now; clockSampleElapsedMs = nowElapsed
+        } else if (nowElapsed - clockSampleElapsedMs >= 1000L) {
+          val elapsedDelta = nowElapsed - clockSampleElapsedMs
+          val mediaDelta = now - clockSamplePositionMs
+          val speed = player.playbackParameters.speed.toDouble().coerceAtLeast(0.01)
+          playbackClockRate = mediaDelta.toDouble() / elapsedDelta / speed
+          clockSamplePositionMs = now; clockSampleElapsedMs = nowElapsed
+        }
+        // Media3 processing offset is signed scheduling headroom, not decode duration.
+        val offset = if (processingOffsetAverageUs.isNaN()) "—" else
+          String.format(java.util.Locale.US, "%+.1fms (%d)", processingOffsetAverageUs / 1000.0, processingOffsetSamples)
+        val clock = if (playbackClockRate.isNaN()) "—" else
+          String.format(java.util.Locale.US, "%.3fx", playbackClockRate)
+        val callbacks = String.format(java.util.Locale.US, "%.1f/s", metadataCallbacksPerSecond)
+        stats.text = "${f?.width ?: "?"}×${f?.height ?: "?"}  source PTS ${if (fps > 0) String.format(java.util.Locale.US, "%.2f", fps) else "?"}fps\n$decoderName\n" +
+          "decoder drops: $droppedFramesTotal · PTS callbacks: $callbacks\nclock rate: $clock · processing offset: $offset\nscreen: ${String.format(java.util.Locale.US, "%.2f", screenRate())}Hz · buffer: ${player.totalBufferedDuration / 1000}s"
       }
     }
 
@@ -868,7 +915,7 @@ class PlayerActivity : Activity() {
       Tile(Icon.PALETTE, tr("رنگ پلیر", "Color"), false, go { pickSkin { restart() } }),
       Tile(Icon.STATS, tr("آمار زنده", "Live stats"), prefs.getBoolean("stats", false)) { prefs.edit().putBoolean("stats", !prefs.getBoolean("stats", false)).apply(); moreMenu() }
     ))
-    panel.glass(this) { chrome.applyGlass(); matchRefreshRate() }
+    panel.glass(this) { chrome.applyGlass() }
   }
 
   private fun playlistPanel() {
@@ -1019,7 +1066,9 @@ class PlayerActivity : Activity() {
 
   private fun info() {
     val f = player.videoFormat
-    val text = "${name.text}\n\n${f?.width ?: "?"} × ${f?.height ?: "?"}\n${f?.sampleMimeType ?: ""}\n${time(player.duration)}\n${f?.frameRate ?: "?"} fps\n$decoderName\n${hevc10()}\n" + tr("فریم‌های جاافتاده: ", "Dropped frames: ") + (player.videoDecoderCounters?.droppedBufferCount ?: 0)
+    val processing = if (processingOffsetAverageUs.isNaN()) "—" else "${processingOffsetAverageUs.toLong()} µs/frame"
+    val text = "${name.text}\n\n${f?.width ?: "?"} × ${f?.height ?: "?"}\n${f?.sampleMimeType ?: ""}\n${time(player.duration)}\n${f?.frameRate ?: "?"} fps\n$decoderName (init ${decoderInitializationMs}ms)\n${hevc10()}\n" +
+      "Decoder dropped frames: $droppedFramesTotal\nFrame processing offset: $processing\nDisplay: ${screenRate()}Hz"
     panel.open(tr("مشخصات ویدیو", "Video info")); panel.note(text)
   }
 
