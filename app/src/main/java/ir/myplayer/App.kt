@@ -24,7 +24,7 @@ class App : Application() {
       before?.uncaughtException(t, e)
     }
     registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-      override fun onActivityResumed(a: Activity) { attachNav(a); if (a is PlayerActivity) attachSubSync(a) }
+      override fun onActivityResumed(a: Activity) { attachNav(a); if (a is PlayerActivity) { attachSubSave(a); attachSubSync(a) } }
       override fun onActivityCreated(a: Activity, b: Bundle?) {}
       override fun onActivityStarted(a: Activity) {}
       override fun onActivityPaused(a: Activity) {}
