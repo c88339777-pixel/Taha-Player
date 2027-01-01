@@ -114,6 +114,7 @@ class PlayerActivity : Activity() {
   private var previewImage: ImageView? = null
   private var previewTime: TextView? = null
   private val frames = Executors.newSingleThreadExecutor()
+  private val subtitleExportExecutor = Executors.newSingleThreadExecutor()
   private var retriever: MediaMetadataRetriever? = null
   private var retrieverKey = ""
   private var loadingFrame = false
@@ -866,10 +867,87 @@ class PlayerActivity : Activity() {
     panel.item(tr("اکولایزر", "Equalizer")) { equalizerMenu() }
   }
 
+  private fun exportEmbeddedSubtitle() {
+    val source = player.currentMediaItem?.localConfiguration?.uri?.toString()
+    if (source == null || Uri.parse(source).scheme?.lowercase() !in listOf("http", "https")) {
+      toast(tr("این قابلیت برای لینک مستقیم HTTP/HTTPS است", "Subtitle export requires a direct HTTP/HTTPS video link"))
+      return
+    }
+    toast(tr("در حال بررسی زیرنویس‌های داخلی…", "Scanning embedded subtitles…"))
+    subtitleExportExecutor.execute {
+      try {
+        val tracks = SoftSubtitleExporter.inspect(source)
+        runOnUiThread {
+          if (isFinishing || isDestroyed) return@runOnUiThread
+          if (tracks.isEmpty()) {
+            toast(tr("زیرنویس متنی داخلی پیدا نشد", "No embedded text subtitle track found"))
+            return@runOnUiThread
+          }
+          val labels = tracks.map { track ->
+            buildString {
+              append(track.language.uppercase())
+              append(" · ")
+              append(track.codec.uppercase())
+              if (track.title.isNotBlank()) append(" · ").append(track.title)
+            }
+          }.toTypedArray()
+          AlertDialog.Builder(this)
+            .setTitle(tr("انتخاب زیرنویس برای ذخیره", "Choose subtitle to export"))
+            .setItems(labels) { _, selected -> saveEmbeddedSubtitle(source, tracks[selected]) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        }
+      } catch (error: Throwable) {
+        runOnUiThread {
+          if (!isFinishing && !isDestroyed)
+            toast(tr("بررسی زیرنویس ناموفق بود", "Could not read subtitle tracks") + ": " + (error.message ?: ""))
+        }
+      }
+    }
+  }
+
+  private fun saveEmbeddedSubtitle(source: String, track: SoftSubtitleExporter.Track) {
+    toast(tr("در حال استخراج زیرنویس…", "Extracting subtitle…"))
+    subtitleExportExecutor.execute {
+      var saved: Uri? = null
+      try {
+        val rawName = Uri.parse(source).lastPathSegment.orEmpty().substringBeforeLast('.')
+        val safeName = rawName.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').ifBlank { "video" }
+        val language = track.language.replace(Regex("[^A-Za-z0-9_-]+"), "").ifBlank { "und" }
+        val values = ContentValues().apply {
+          put(MediaStore.MediaColumns.DISPLAY_NAME, "$safeName-$language.srt")
+          put(MediaStore.MediaColumns.MIME_TYPE, "application/x-subrip")
+          put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Xylen")
+          put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+          ?: error("Could not create the subtitle file")
+        saved = target
+        val output = contentResolver.openOutputStream(target) ?: error("Could not open the subtitle file")
+        val count = output.use { SoftSubtitleExporter.export(source, track.index, it) }
+        if (count <= 0) error("No subtitle cues were extracted")
+        contentResolver.update(target, ContentValues().apply {
+          put(MediaStore.MediaColumns.IS_PENDING, 0)
+        }, null, null)
+        runOnUiThread {
+          if (!isFinishing && !isDestroyed)
+            toast(tr("زیرنویس در Downloads/Xylen ذخیره شد", "Subtitle saved to Downloads/Xylen") + " ($count)")
+        }
+      } catch (error: Throwable) {
+        saved?.let { runCatching { contentResolver.delete(it, null, null) } }
+        runOnUiThread {
+          if (!isFinishing && !isDestroyed)
+            toast(tr("استخراج زیرنویس ناموفق بود", "Subtitle export failed") + ": " + (error.message ?: ""))
+        }
+      }
+    }
+  }
+
   private fun subtitlePanel() {
     hideUi()
     panel.open(tr("زیرنویس", "Subtitle"))
     tracks(C.TRACK_TYPE_TEXT) { subtitlePanel() }
+    panel.item(tr("استخراج زیرنویس داخلی", "Export embedded subtitle")) { panel.close(); exportEmbeddedSubtitle() }
     panel.divider()
     panel.item(tr("باز کردن فایل", "Open")) { panel.close(); startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 3) }
     if (extText != null && extMime != MimeTypes.TEXT_SSA)
