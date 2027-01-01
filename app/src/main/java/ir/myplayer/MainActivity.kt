@@ -119,10 +119,12 @@ class MainActivity : Activity() {
       setImageDrawable(Icon("M 12 5 L 12 19 M 5 12 L 19 12").tint(ACCENT)); setPadding(dp(15), dp(15), dp(15), dp(15)); elevation = dp(6).toFloat()
       background = round(mix(0xFF1B212B.toInt(), ACCENT, .18f), 20); contentDescription = tr("باز کردن", "Open")
       setOnClickListener {
-        options(tr("باز کردن", "Open"), listOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link"), tr("دانلودها", "Downloads"), tr("سرعت انیمیشن", "Animation speed")), listOf(Icon.OPEN, Icon.LINK, "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20", "M 13 3 L 5 14 L 11 14 L 10 21 L 19 10 L 13 10 Z")) { w ->
+        options(tr("باز کردن", "Open"), listOf(tr("انتخاب فایل", "Open file"), tr("پخش لینک", "Play a link"), tr("دانلودها", "Downloads"), tr("سرعت انیمیشن", "Animation speed")), listOf(Icon.OPEN, Icon.LINK, "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20",
+          "M 13 3 L 5 14 L 11 14 L 10 21 L 19 10 L 13 10 Z")) { w ->
           if (w == 2) startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
           else if (w == 3) chooseSpeed()
           else if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 2) else openLink()
+        }
       }
     }
     buttons = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
