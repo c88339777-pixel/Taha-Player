@@ -29,7 +29,7 @@ object SoftSubtitleExporter {
   fun inspect(url: String): List<Track> {
     requireHttpUrl(url)
     val session = FFprobeKit.executeWithArguments(
-      arrayOf("-v", "error", "-show_streams", "-of", "json", url)
+      arrayOf("-v", "error", "-rw_timeout", "20000000", "-user_agent", "Mozilla/5.0 (Linux; Android 14) XylenPlayer", "-show_streams", "-of", "json", url)
     )
     if (!ReturnCode.isSuccess(session.returnCode)) {
       error("FFprobe failed: " + session.allLogsAsString.takeLast(1200))
