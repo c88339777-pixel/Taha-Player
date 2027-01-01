@@ -24,7 +24,10 @@ class App : Application() {
       before?.uncaughtException(t, e)
     }
     registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-      override fun onActivityResumed(a: Activity) { attachNav(a) }
+      override fun onActivityResumed(a: Activity) {
+        attachNav(a)
+        if (a is PlayerActivity) a.window.decorView.postDelayed({ fastestScreen(a) }, 2000)
+      }
       override fun onActivityCreated(a: Activity, b: Bundle?) {}
       override fun onActivityStarted(a: Activity) {}
       override fun onActivityPaused(a: Activity) {}
@@ -33,6 +36,18 @@ class App : Application() {
       override fun onActivityDestroyed(a: Activity) {}
     })
   }
+}
+
+// trial: run the screen at its highest rate while a film plays, so 60 fps frames are not held unevenly at 60 Hz
+@Suppress("DEPRECATION")
+private fun fastestScreen(a: Activity) {
+  if (a.isDestroyed) return
+  val screen = a.windowManager.defaultDisplay
+  val now = screen.mode
+  val best = screen.supportedModes
+    .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+    .maxByOrNull { it.refreshRate } ?: return
+  a.window.attributes = a.window.attributes.also { it.preferredDisplayModeId = best.modeId }
 }
 
 fun Application.header() = "Xylen ${packageManager.getPackageInfo(packageName, 0).versionName} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}\n" +
