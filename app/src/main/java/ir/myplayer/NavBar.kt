@@ -7,7 +7,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.widget.*
 
@@ -64,16 +63,14 @@ private fun sizeFolders(a: Activity, page: View) {
   for (i in 0 until grid.childCount) fit(grid.getChildAt(i))
 }
 
-// the bottom bar that switches between the player, the downloads, links and the cinema
+// the bottom bar that switches between the player, the downloads and links
 fun attachNav(a: Activity) {
   if (a is SettingsActivity) {
     addChoice(a, "anim", a.tr("سرعت انیمیشن", "Animation speed"), listOf(a.tr("آرام", "Relax"), a.tr("متعادل", "Balance"), a.tr("سریع", "Fast")))
     addChoice(a, "folderSize", a.tr("اندازهٔ پوشه‌ها", "Folder size"), listOf(a.tr("کوچک", "Small"), a.tr("متوسط", "Medium"), a.tr("بزرگ", "Large")))
     return
   }
-  val tab = when (a) { is MainActivity -> 0; is DownloadsActivity -> 1; is LinkActivity -> 2; is CinemaActivity -> 3; else -> return }
-  // no bar over a film that is playing in the cinema
-  if (a is CinemaActivity && a.window.attributes.flags and WindowManager.LayoutParams.FLAG_FULLSCREEN != 0) return
+  val tab = when (a) { is MainActivity -> 0; is DownloadsActivity -> 1; is LinkActivity -> 2; else -> return }
   val screen = a.findViewById<FrameLayout>(android.R.id.content)
   screen.findViewWithTag<View>("nav")?.let { screen.removeView(it) }
   val page = screen.getChildAt(0) ?: return
@@ -98,8 +95,7 @@ fun attachNav(a: Activity) {
   val items = listOf(
     a.tr("پلیر", "Player") to "M 7 5 L 19 12 L 7 19 Z",
     a.tr("دانلود", "Downloads") to "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20",
-    a.tr("پلی لینک", "Link") to "M 10 7 L 6 7 L 3 12 L 6 17 L 10 17 M 14 7 L 18 7 L 21 12 L 18 17 L 14 17 M 8 12 L 16 12",
-    a.tr("سینما", "Cinema") to "M 4 10 L 20 10 L 20 20 L 4 20 Z M 4 10 L 3 6 L 18 3 L 19 7 Z M 8 5 L 10 9 M 13 4 L 15 8")
+    a.tr("پلی لینک", "Link") to "M 10 7 L 6 7 L 3 12 L 6 17 L 10 17 M 14 7 L 18 7 L 21 12 L 18 17 L 14 17 M 8 12 L 16 12")
   items.forEachIndexed { i, item ->
     val color = if (i == tab) ACCENT else Color.WHITE
     val cell = LinearLayout(a).apply {
@@ -129,7 +125,7 @@ fun attachNav(a: Activity) {
 
 @Suppress("DEPRECATION")
 private fun switchTab(a: Activity, i: Int) {
-  val target = when (i) { 0 -> MainActivity::class.java; 1 -> DownloadsActivity::class.java; 2 -> LinkActivity::class.java; else -> CinemaActivity::class.java }
+  val target = when (i) { 0 -> MainActivity::class.java; 1 -> DownloadsActivity::class.java; else -> LinkActivity::class.java }
   val intent = Intent(a, target)
   if (i == 0) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
   a.startActivity(intent)
