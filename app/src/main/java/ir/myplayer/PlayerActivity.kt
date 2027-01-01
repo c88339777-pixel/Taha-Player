@@ -924,7 +924,14 @@ class PlayerActivity : Activity() {
           ?: error("Could not create the subtitle file")
         saved = target
         val output = contentResolver.openOutputStream(target) ?: error("Could not open the subtitle file")
-        val count = output.use { SoftSubtitleExporter.export(source, track.index, it) }
+        val tempSubtitle = File(cacheDir, "xylen-subtitle-${System.nanoTime()}.srt")
+        val count = try {
+          SoftSubtitleExporter.export(source, track.index, tempSubtitle)
+          tempSubtitle.inputStream().use { input -> output.use { input.copyTo(it) } }
+          countSrtCues(tempSubtitle)
+        } finally {
+          tempSubtitle.delete()
+        }
         if (count <= 0) error("No subtitle cues were extracted")
         contentResolver.update(target, ContentValues().apply {
           put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -942,6 +949,9 @@ class PlayerActivity : Activity() {
       }
     }
   }
+
+  private fun countSrtCues(file: File): Int =
+    Regex("(?m)^\\d+\\s*$").findAll(file.readText(Charsets.UTF_8)).count()
 
   private fun subtitlePanel() {
     hideUi()
