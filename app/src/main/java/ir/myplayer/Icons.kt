@@ -6,7 +6,7 @@ import android.graphics.drawable.Drawable
 // 24x24 grid: M move, L line, Z close, O circle(x y r)
 class Icon(private val d: String, private val fill: Boolean = false) : Drawable() {
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = 0xFFF0FDF4.toInt(); strokeWidth = 2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    color = Color.WHITE; strokeWidth = 2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     style = if (fill) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
   }
   private val path = Path().apply {
@@ -39,6 +39,17 @@ class Icon(private val d: String, private val fill: Boolean = false) : Drawable(
   companion object {
     const val PLAY = "M 8 5 L 19 12 L 8 19 Z"
     const val PAUSE = "M 8 5 L 8 19 M 16 5 L 16 19"
+    const val PAUSE_BOLD = "M 7 5 L 10 5 L 10 19 L 7 19 Z M 14 5 L 17 5 L 17 19 L 14 19 Z"
+    const val BACK_RTL = "M 9 5 L 16 12 L 9 19"
+    const val STAR = "M 12 3 L 14 10 L 21 12 L 14 14 L 12 21 L 10 14 L 3 12 L 10 10 Z"
+    const val AB = "M 3 18 L 6 6 L 9 18 M 4 14 L 8 14 M 14 6 L 14 18 L 19 18 L 21 16 L 19 12 L 14 12 M 14 6 L 19 6 L 20 9 L 19 12"
+    const val CHIP = "M 7 7 L 17 7 L 17 17 L 7 17 Z M 10 3 L 10 7 M 14 3 L 14 7 M 10 17 L 10 21 M 14 17 L 14 21 M 3 10 L 7 10 M 3 14 L 7 14 M 17 10 L 21 10 M 17 14 L 21 14"
+    const val SKIP = "M 4 6 L 11 12 L 4 18 Z M 12 6 L 19 12 L 12 18 Z M 21 6 L 21 18"
+    const val LIST = "M 9 6 L 20 6 M 9 12 L 20 12 M 9 18 L 20 18 O 4 6 1 O 4 12 1 O 4 18 1"
+    const val CLOCK = "O 12 12 9 M 12 7 L 12 12 L 16 14"
+    const val FRAME = "M 4 5 L 20 5 L 20 19 L 4 19 Z M 8 5 L 8 19 M 16 5 L 16 19"
+    const val DOUBLE = "M 5 6 L 11 12 L 5 18 M 13 6 L 19 12 L 13 18"
+    const val STATS = "M 4 20 L 20 20 M 7 16 L 7 11 M 12 16 L 12 5 M 17 16 L 17 9"
     const val PREV = "M 6 5 L 6 19 M 19 5 L 9 12 L 19 19 Z"
     const val NEXT = "M 18 5 L 18 19 M 5 5 L 15 12 L 5 19 Z"
     const val MORE = "O 12 5 1 O 12 12 1 O 12 19 1"
@@ -60,6 +71,10 @@ class Icon(private val d: String, private val fill: Boolean = false) : Drawable(
     const val INFO = "O 12 12 9 M 12 11 L 12 17 M 12 7 L 12 8"
     const val SEARCH = "O 10 10 6 M 15 15 L 20 20"
     const val GRID = "M 4 4 L 10 4 L 10 10 L 4 10 Z M 14 4 L 20 4 L 20 10 L 14 10 Z M 4 14 L 10 14 L 10 20 L 4 20 Z M 14 14 L 20 14 L 20 20 L 14 20 Z"
+    const val OPEN = "M 3 6 L 9 6 L 11 8 L 21 8 L 21 19 L 3 19 Z"
+    const val LINK = "M 10 7 L 7 7 L 3 12 L 7 17 L 10 17 M 14 7 L 17 7 L 21 12 L 17 17 L 14 17 M 8 12 L 16 12"
+    const val SORT = "M 4 7 L 20 7 M 4 12 L 15 12 M 4 17 L 10 17"
+    const val GLOBE = "O 12 12 9 M 3 12 L 21 12 M 12 3 L 8 8 L 8 16 L 12 21 L 16 16 L 16 8 Z"
     const val PALETTE = "O 12 12 9 O 8 10 1 O 12 7 1 O 16 10 1"
   }
 }

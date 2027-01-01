@@ -2,9 +2,6 @@
 <resources>
   <style name="PlayerTheme" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
     <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-    <item name="android:windowBackground">#050806</item>
-    <item name="android:statusBarColor">#00000000</item>
-    <item name="android:navigationBarColor">#00000000</item>
-    <item name="android:colorAccent">#00E676</item>
+    <item name="android:windowBackground">@android:color/black</item>
   </style>
 </resources>
