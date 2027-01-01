@@ -1,0 +1,138 @@
+package ir.myplayer
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
+import android.widget.*
+
+// where the pill was on the previous screen, so it can slide from there
+private var lastTab = 0
+
+private fun Activity.card(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+
+// an extra choice placed under the Appearance card of the settings page
+private fun addChoice(a: Activity, key: String, title: String, names: List<String>) {
+  val page = (a.findViewById<FrameLayout>(android.R.id.content).getChildAt(0) as? ScrollView)?.getChildAt(0) as? LinearLayout ?: return
+  if (page.findViewWithTag<View>(key) != null) return
+  with(a) {
+    val prefs = getSharedPreferences("p", 0)
+    fun now() = prefs.getInt(key, 1).coerceIn(0, names.lastIndex)
+    val row = label("$title:  ${names[now()]}", 16f).apply {
+      tag = key; textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+      setPadding(dp(18), dp(16), dp(18), dp(16))
+      background = card((ACCENT and 0xFFFFFF) or (0x14 shl 24), 20)
+    }
+    row.setOnClickListener {
+      options(title, names, checked = now()) { i -> prefs.edit().putInt(key, i).apply(); row.text = "$title:  ${names[i]}" }
+    }
+    val heading = tr("ظاهر", "Appearance")
+    val at = (0 until page.childCount).firstOrNull { (page.getChildAt(it) as? TextView)?.text?.toString() == heading }
+    page.addView(row, if (at == null) page.childCount else at + 2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+  }
+}
+
+private fun findGrid(v: View): GridView? {
+  if (v is GridView) return v
+  if (v is ViewGroup) for (i in 0 until v.childCount) findGrid(v.getChildAt(i))?.let { return it }
+  return null
+}
+
+// folder rows are resized as the list adds them
+private fun sizeFolders(a: Activity, page: View) {
+  val grid = findGrid(page) ?: return
+  val scale = floatArrayOf(.6f, .75f, 1f)[a.getSharedPreferences("p", 0).getInt("folderSize", 1).coerceIn(0, 2)]
+  fun size(n: Int) = a.dp((n * scale).toInt())
+  fun fit(row: View) {
+    val pic = (row as? LinearLayout)?.getChildAt(0) as? FrameLayout ?: return
+    val img = pic.getChildAt(0) as? ImageView ?: return
+    if (img.drawable !is FolderIcon) return
+    pic.layoutParams = pic.layoutParams.apply { height = size(64); if (width > 0) width = size(76) }
+    img.layoutParams = img.layoutParams.apply { width = size(64); height = size(52) }
+    val pad = a.dp(if (scale < 1f) 6 else 10)
+    row.setPadding(a.dp(10), pad, a.dp(10), pad)
+  }
+  grid.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+    override fun onChildViewAdded(parent: View, child: View) { fit(child) }
+    override fun onChildViewRemoved(parent: View, child: View) {}
+  })
+  for (i in 0 until grid.childCount) fit(grid.getChildAt(i))
+}
+
+// the bottom bar that switches between the player, the downloads, links and the cinema
+fun attachNav(a: Activity) {
+  if (a is SettingsActivity) {
+    addChoice(a, "anim", a.tr("سرعت انیمیشن", "Animation speed"), listOf(a.tr("آرام", "Relax"), a.tr("متعادل", "Balance"), a.tr("سریع", "Fast")))
+    addChoice(a, "folderSize", a.tr("اندازهٔ پوشه‌ها", "Folder size"), listOf(a.tr("کوچک", "Small"), a.tr("متوسط", "Medium"), a.tr("بزرگ", "Large")))
+    return
+  }
+  val tab = when (a) { is MainActivity -> 0; is DownloadsActivity -> 1; is LinkActivity -> 2; is CinemaActivity -> 3; else -> return }
+  // no bar over a film that is playing in the cinema
+  if (a is CinemaActivity && a.window.attributes.flags and WindowManager.LayoutParams.FLAG_FULLSCREEN != 0) return
+  val screen = a.findViewById<FrameLayout>(android.R.id.content)
+  screen.findViewWithTag<View>("nav")?.let { screen.removeView(it) }
+  val page = screen.getChildAt(0) ?: return
+  // the + button is gone: its choices live in the bar, the downloads page and the settings
+  if (tab == 0) {
+    val found = ArrayList<View>()
+    page.findViewsWithText(found, a.tr("باز کردن", "Open"), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+    found.forEach { (it.parent as? ViewGroup)?.removeView(it) }
+    sizeFolders(a, page)
+  }
+  page.setPadding(page.paddingLeft, page.paddingTop, page.paddingRight, a.dp(84))
+  val bar = FrameLayout(a).apply {
+    this.tag = "nav"
+    layoutDirection = View.LAYOUT_DIRECTION_LTR
+    elevation = a.dp(10).toFloat()
+    setPadding(a.dp(5), a.dp(5), a.dp(5), a.dp(5))
+    background = a.card(0xF2161A20.toInt(), 36).apply { setStroke(a.dp(1), 0x26FFFFFF) }
+  }
+  val pill = View(a).apply { background = a.card((ACCENT and 0xFFFFFF) or (0x33 shl 24), 30) }
+  bar.addView(pill, FrameLayout.LayoutParams(0, -1))
+  val row = LinearLayout(a)
+  val items = listOf(
+    a.tr("پلیر", "Player") to "M 7 5 L 19 12 L 7 19 Z",
+    a.tr("دانلود", "Downloads") to "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20",
+    a.tr("پلی لینک", "Link") to "M 10 7 L 6 7 L 3 12 L 6 17 L 10 17 M 14 7 L 18 7 L 21 12 L 18 17 L 14 17 M 8 12 L 16 12",
+    a.tr("سینما", "Cinema") to "M 4 10 L 20 10 L 20 20 L 4 20 Z M 4 10 L 3 6 L 18 3 L 19 7 Z M 8 5 L 10 9 M 13 4 L 15 8")
+  items.forEachIndexed { i, item ->
+    val color = if (i == tab) ACCENT else Color.WHITE
+    val cell = LinearLayout(a).apply {
+      orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isFocusable = true
+      setOnClickListener { if (i != tab) switchTab(a, i) }
+    }
+    cell.addView(ImageView(a).apply { setImageDrawable(Icon(item.second).tint(color)) }, LinearLayout.LayoutParams(a.dp(24), a.dp(24)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+    val name = a.label(item.first, 12f).apply {
+      setTextColor(color); setPadding(0, a.dp(2), 0, 0); maxLines = 1
+      textAlignment = View.TEXT_ALIGNMENT_CENTER; gravity = Gravity.CENTER_HORIZONTAL
+    }
+    cell.addView(name, LinearLayout.LayoutParams(-1, -2))
+    row.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
+  }
+  bar.addView(row, FrameLayout.LayoutParams(-1, -1))
+  screen.addView(bar, FrameLayout.LayoutParams(-1, a.dp(68), Gravity.BOTTOM).apply { setMargins(a.dp(16), 0, a.dp(16), a.dp(10)) })
+  val from = lastTab
+  lastTab = tab
+  bar.post {
+    val width = (bar.width - a.dp(10)) / items.size
+    pill.layoutParams = FrameLayout.LayoutParams(width, -1)
+    pill.translationX = (width * from).toFloat()
+    val time = longArrayOf(700, 500, 320)[a.getSharedPreferences("p", 0).getInt("anim", 1).coerceIn(0, 2)]
+    pill.animate().translationX((width * tab).toFloat()).setDuration(time).setInterpolator(OvershootInterpolator(.9f))
+  }
+}
+
+@Suppress("DEPRECATION")
+private fun switchTab(a: Activity, i: Int) {
+  val target = when (i) { 0 -> MainActivity::class.java; 1 -> DownloadsActivity::class.java; 2 -> LinkActivity::class.java; else -> CinemaActivity::class.java }
+  val intent = Intent(a, target)
+  if (i == 0) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+  a.startActivity(intent)
+  if (a !is MainActivity) a.finish()
+  a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+}

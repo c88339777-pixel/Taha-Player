@@ -49,6 +49,9 @@ class VoiceProcessor : BaseAudioProcessor() {
   @Volatile var dirty = true
 
   @Volatile var smart = false
+  // neural network mode: follows speech through the whole film
+  @Volatile var ai = false
+  @Volatile var live: LiveAi? = null
   private val low = Biquad(); private val presence = Biquad(); private val high = Biquad()
   private var eLow = 0.0; private var ePres = 0.0; private var eHigh = 0.0
   private var level = 0.0; private var auto = 1.0; private var tick = 0
@@ -112,9 +115,15 @@ class VoiceProcessor : BaseAudioProcessor() {
   }
 
   override fun queueInput(input: ByteBuffer) {
+    // the sink also hands over the shared empty buffer, which must not be copied into itself
+    if (!input.hasRemaining()) return
     if (dirty) update()
     val channels = inputAudioFormat.channelCount
     val out = replaceOutputBuffer(input.remaining())
+    // nothing to change: copy the block as is and leave the CPU to the video
+    val neural = if (ai) live else null
+    if (neural != null) { neural.process(input, out, channels, inputAudioFormat.sampleRate); out.flip(); return }
+    if (!on && !smart && !measuring) { out.put(input); out.flip(); return }
     val g = 10.0.pow(gain / 20.0)
     var ch = 0
     while (input.remaining() >= 2) {
@@ -140,24 +149,31 @@ class VoiceProcessor : BaseAudioProcessor() {
     out.flip()
   }
 
-  override fun onFlush() { low.clear(); presence.clear(); high.clear(); eLow = 0.0; ePres = 0.0; eHigh = 0.0; level = 0.0; auto = 1.0; hp.clear(); pk.clear(); lp.clear(); bands.forEach { it.first.clear(); it.second.clear() } }
+  override fun onFlush() { live?.reset(); low.clear(); presence.clear(); high.clear(); eLow = 0.0; ePres = 0.0; eHigh = 0.0; level = 0.0; auto = 1.0; hp.clear(); pk.clear(); lp.clear(); bands.forEach { it.first.clear(); it.second.clear() } }
 }
 
 class Enhancer(private val context: Context, val audio: VoiceProcessor, private val panel: SidePanel,
   private val grab: (Int, Int, (Bitmap?) -> Unit) -> Unit, private val switchSurface: () -> Unit) {
   private val prefs = context.getSharedPreferences("p", 0)
   private var picture = prefs.getBoolean("enPic", false)
-  private var bright = prefs.getInt("enBr", 105)
-  private var contrast = prefs.getInt("enCt", 108)
-  private var color = prefs.getInt("enSa", 108)
-  private var sharp = prefs.getInt("enSh", 15)
+  private var bright = prefs.getInt("enBr", 110)
+  private var contrast = prefs.getInt("enCt", 110)
+  private var color = prefs.getInt("enSa", 110)
+  private var sharp = prefs.getInt("enSh", 30)
   private val handler = Handler(Looper.getMainLooper())
 
   init {
     audio.on = prefs.getBoolean("enAudio", false)
     audio.smart = prefs.getBoolean("enSmart", false)
+    if (prefs.getBoolean("enAi", false)) startAi()
     audio.bass = prefs.getInt("enBass", 120); audio.voice = prefs.getInt("enVoice", 5)
     audio.hiss = prefs.getInt("enHiss", 10000); audio.gain = prefs.getInt("enGain", 3)
+  }
+
+  private fun startAi() {
+    if (audio.live == null) audio.live = runCatching { LiveAi(context) }.getOrNull()
+    audio.ai = audio.live != null
+    if (!audio.ai) toast(context.tr("هوش مصنوعی روی این گوشی اجرا نشد", "The AI could not start on this phone"))
   }
 
   private fun save() {
@@ -167,7 +183,7 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
 
   fun applyPicture() {
     Fx.on = picture
-    Fx.bright = bright / 100f; Fx.contrast = contrast / 100f; Fx.sat = color / 100f; Fx.sharp = sharp / 300f
+    Fx.bright = bright / 100f; Fx.contrast = contrast / 100f; Fx.sat = color / 100f; Fx.sharp = sharp / 200f
   }
 
   private fun autoPicture() {
@@ -190,7 +206,7 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
     bright = (100 + (0.42 - mean) * 120).toInt().coerceIn(90, 150)
     contrast = (100 + (0.22 - spread) * 180).toInt().coerceIn(100, 140)
     color = (100 + (0.22 - sat) * 100).toInt().coerceIn(100, 140)
-    sharp = 20; picture = true
+    sharp = 30; picture = true
     applyPicture(); save(); show(); switchSurface()
   }
 
@@ -208,16 +224,25 @@ class Enhancer(private val context: Context, val audio: VoiceProcessor, private 
   fun show() {
     panel.open(context.tr("بهبود صدا و تصویر", "Enhance"))
     fun slider(t: String, lo: Int, hi: Int, value: Int, set: (Int) -> Unit) = panel.slider(t, lo, hi, value) { set(it); save() }
+    panel.toggle(context.tr("تنظیم صدا با هوش مصنوعی (کل فیلم)", "AI sound (whole film)"), audio.ai) {
+      if (it) startAi() else audio.ai = false
+      prefs.edit().putBoolean("enAi", audio.ai).apply()
+    }
     panel.toggle(context.tr("صدای هوشمند (خودکار برای همه‌ی صحنه‌ها)", "Smart audio"), audio.smart) { audio.smart = it; audio.dirty = true; save() }
     panel.toggle(context.tr("بهبود صدا", "Enhance audio"), audio.on) { audio.on = it; save() }
-    panel.chips(listOf(context.tr("✨ تنظیم خودکار صدا", "✨ Auto audio")), -1, 1) { panel.close(); autoAudio() }
+    panel.chips(listOf(context.tr("تنظیم خودکار صدا", "Auto audio")), -1, 1) { panel.close(); autoAudio() }
     slider(context.tr("حذف همهمه", "Rumble cut"), 20, 1000, audio.bass) { audio.bass = it; audio.dirty = true }
     slider(context.tr("وضوح گفتگو", "Dialogue"), -12, 24, audio.voice) { audio.voice = it; audio.dirty = true }
     slider(context.tr("مرز خش", "Hiss limit"), 1000, 20000, audio.hiss) { audio.hiss = it; audio.dirty = true }
     slider(context.tr("بلندی", "Gain"), -12, 24, audio.gain) { audio.gain = it }
     panel.divider()
+    panel.chips(context.lookNames(), context.colorLook(), 3) { i ->
+      context.setColorLook(i)
+      picture = i != 0; bright = LOOKS[i][0]; contrast = LOOKS[i][1]; color = LOOKS[i][2]; sharp = LOOKS[i][3]
+      applyPicture(); show(); switchSurface()
+    }
     panel.toggle(context.tr("بهبود تصویر", "Enhance picture"), picture) { picture = it; applyPicture(); save(); switchSurface() }
-    panel.chips(listOf(context.tr("✨ تنظیم خودکار تصویر", "✨ Auto picture")), -1, 1) { autoPicture() }
+    panel.chips(listOf(context.tr("تنظیم خودکار تصویر", "Auto picture")), -1, 1) { autoPicture() }
     slider(context.tr("روشنایی", "Brightness"), 0, 300, bright) { bright = it; applyPicture() }
     slider(context.tr("کنتراست", "Contrast"), 0, 300, contrast) { contrast = it; applyPicture() }
     slider(context.tr("رنگ", "Color"), 0, 300, color) { color = it; applyPicture() }

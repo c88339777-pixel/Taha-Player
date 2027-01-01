@@ -1,11 +1,37 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
-  <application android:label="Xylen Player" android:icon="@drawable/ic_xylen" android:supportsRtl="true">
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <!-- the same file runs on televisions, which have no touch screen -->
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+  <uses-feature android:name="android.software.leanback" android:required="false"/>
+  <application android:name=".App" android:usesCleartextTraffic="true" android:label="Xylen Player" android:banner="@drawable/banner" android:icon="@drawable/ic_xylen" android:supportsRtl="true">
+    <activity android:name=".SettingsActivity" />
+    <activity android:name=".DownloadsActivity" />
+    <activity android:name=".LinkActivity" android:windowSoftInputMode="adjustPan" />
+    <service android:name=".DownloadService" android:foregroundServiceType="dataSync" />
     <activity android:name=".MainActivity" android:exported="true">
-      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>
     </activity>
+    <!-- watch together, opened from the first page -->
+    <activity android:name=".CinemaActivity" android:windowSoftInputMode="adjustPan"
+      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"/>
     <activity android:name=".PlayerActivity" android:theme="@style/PlayerTheme"
-      android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"/>
+      android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+      android:exported="true">
+      <!-- "Open with Xylen Player" from file managers and other apps -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="content" android:mimeType="video/*"/>
+      </intent-filter>
+    </activity>
+    <activity android:name=".AltActivity" android:theme="@style/PlayerTheme"
+      android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"/>
   </application>
 </manifest>
