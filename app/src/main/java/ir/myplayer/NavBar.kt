@@ -3,9 +3,7 @@ package ir.myplayer
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -66,41 +64,18 @@ private fun sizeFolders(a: Activity, page: View) {
   for (i in 0 until grid.childCount) fit(grid.getChildAt(i))
 }
 
-private fun playLink(a: Activity) {
-  with(a) {
-    val prefs = getSharedPreferences("p", 0)
-    val input = field(prefs.getString("lastUrl", "") ?: "", "https://…/film.mp4").apply {
-      textDirection = View.TEXT_DIRECTION_LTR
-      inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-      selectAll()
-    }
-    sheet(tr("پخش لینک", "Play a link")) { box, d ->
-      box.addView(input, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), 0) })
-      actions(box, d, tr("پخش", "Play") to {
-        val address = input.text.toString().trim()
-        val uri = Uri.parse(address)
-        if (uri.scheme?.lowercase() in listOf("http", "https", "rtsp", "rtmp")) {
-          prefs.edit().putString("lastUrl", address).apply()
-          startActivity(Intent(a, PlayerActivity::class.java).putParcelableArrayListExtra("uris", arrayListOf(uri)).putExtra("i", 0))
-        } else Toast.makeText(a, tr("آدرس درست نیست", "That is not a valid address"), Toast.LENGTH_LONG).show()
-      }, tr("انصراف", "Cancel") to {})
-    }
-  }
-}
-
-// the bottom bar that switches between the player, the downloads and the cinema
+// the bottom bar that switches between the player, the downloads, links and the cinema
 fun attachNav(a: Activity) {
   if (a is SettingsActivity) {
     addChoice(a, "anim", a.tr("سرعت انیمیشن", "Animation speed"), listOf(a.tr("آرام", "Relax"), a.tr("متعادل", "Balance"), a.tr("سریع", "Fast")))
     addChoice(a, "folderSize", a.tr("اندازهٔ پوشه‌ها", "Folder size"), listOf(a.tr("کوچک", "Small"), a.tr("متوسط", "Medium"), a.tr("بزرگ", "Large")))
     return
   }
-  val tab = when (a) { is MainActivity -> 0; is DownloadsActivity -> 1; is CinemaActivity -> 2; else -> return }
+  val tab = when (a) { is MainActivity -> 0; is DownloadsActivity -> 1; is LinkActivity -> 2; is CinemaActivity -> 3; else -> return }
   // no bar over a film that is playing in the cinema
   if (a is CinemaActivity && a.window.attributes.flags and WindowManager.LayoutParams.FLAG_FULLSCREEN != 0) return
   val screen = a.findViewById<FrameLayout>(android.R.id.content)
   screen.findViewWithTag<View>("nav")?.let { screen.removeView(it) }
-  screen.findViewWithTag<View>("link")?.let { screen.removeView(it) }
   val page = screen.getChildAt(0) ?: return
   // the + button is gone: its choices live in the bar, the downloads page and the settings
   if (tab == 0) {
@@ -109,16 +84,7 @@ fun attachNav(a: Activity) {
     found.forEach { (it.parent as? ViewGroup)?.removeView(it) }
     sizeFolders(a, page)
   }
-  page.setPadding(page.paddingLeft, page.paddingTop, page.paddingRight, a.dp(if (tab == 1) 146 else 84))
-  if (tab == 1) {
-    val link = a.label(a.tr("پخش لینک", "Play a link"), 16f).apply {
-      this.tag = "link"; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER
-      setTextColor(ACCENT); setTypeface(null, Typeface.BOLD); elevation = a.dp(6).toFloat()
-      background = a.card((ACCENT and 0xFFFFFF) or (0x33 shl 24), 20)
-      setOnClickListener { playLink(a) }
-    }
-    screen.addView(link, FrameLayout.LayoutParams(-1, a.dp(52), Gravity.BOTTOM).apply { setMargins(a.dp(16), 0, a.dp(16), a.dp(86)) })
-  }
+  page.setPadding(page.paddingLeft, page.paddingTop, page.paddingRight, a.dp(84))
   val bar = FrameLayout(a).apply {
     this.tag = "nav"
     layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -132,6 +98,7 @@ fun attachNav(a: Activity) {
   val items = listOf(
     a.tr("پلیر", "Player") to "M 7 5 L 19 12 L 7 19 Z",
     a.tr("دانلود", "Downloads") to "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20",
+    a.tr("پلی لینک", "Link") to "M 10 7 L 6 7 L 3 12 L 6 17 L 10 17 M 14 7 L 18 7 L 21 12 L 18 17 L 14 17 M 8 12 L 16 12",
     a.tr("سینما", "Cinema") to "M 4 10 L 20 10 L 20 20 L 4 20 Z M 4 10 L 3 6 L 18 3 L 19 7 Z M 8 5 L 10 9 M 13 4 L 15 8")
   items.forEachIndexed { i, item ->
     val color = if (i == tab) ACCENT else Color.WHITE
@@ -152,7 +119,7 @@ fun attachNav(a: Activity) {
   val from = lastTab
   lastTab = tab
   bar.post {
-    val width = (bar.width - a.dp(10)) / 3
+    val width = (bar.width - a.dp(10)) / items.size
     pill.layoutParams = FrameLayout.LayoutParams(width, -1)
     pill.translationX = (width * from).toFloat()
     val time = longArrayOf(700, 500, 320)[a.getSharedPreferences("p", 0).getInt("anim", 1).coerceIn(0, 2)]
@@ -162,7 +129,7 @@ fun attachNav(a: Activity) {
 
 @Suppress("DEPRECATION")
 private fun switchTab(a: Activity, i: Int) {
-  val target = when (i) { 0 -> MainActivity::class.java; 1 -> DownloadsActivity::class.java; else -> CinemaActivity::class.java }
+  val target = when (i) { 0 -> MainActivity::class.java; 1 -> DownloadsActivity::class.java; 2 -> LinkActivity::class.java; else -> CinemaActivity::class.java }
   val intent = Intent(a, target)
   if (i == 0) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
   a.startActivity(intent)
