@@ -13,12 +13,15 @@ import android.view.ViewGroup
 import android.widget.*
 import androidx.media3.common.MimeTypes
 import java.nio.ByteOrder
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.math.ln
 
 // subtitle timing is fixed on the phone itself, from the player's subtitle menu
 private const val BIN_US = 100_000L
 private const val MAX_BINS = 24000 // the first 40 minutes are enough
 private val TIME = Regex("(\\d+):(\\d\\d):(\\d\\d)[,.](\\d{1,3})")
+private val watched: MutableSet<Activity> = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
 
 private fun millis(m: MatchResult): Long {
   val (h, min, s, f) = m.destructured
@@ -148,26 +151,18 @@ private fun findText(v: View, text: String): TextView? {
 
 // adds "automatic sync" under "open file" whenever the subtitle menu is shown
 fun attachSubSync(a: Activity) {
+  if (!watched.add(a)) return
   val root = a.window.decorView
-  if (root.getTag(android.R.id.content) != null) return
-  root.setTag(android.R.id.content, true)
   root.viewTreeObserver.addOnGlobalLayoutListener {
-    var row: View = findText(root, a.tr("باز کردن فایل", "Open")) ?: return@addOnGlobalLayoutListener
-    while (true) {
-      val p = row.parent as? ViewGroup ?: return@addOnGlobalLayoutListener
-      if (p is LinearLayout && p.orientation == LinearLayout.VERTICAL) {
-        if (p.findViewWithTag<View>("subsync") == null) {
-          val item = a.label(a.tr("✨ هماهنگ‌سازی خودکار با فیلم", "✨ Sync with the film"), 16f).apply {
-            tag = "subsync"; setTextColor(Color.WHITE); isFocusable = true
-            setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
-            setOnClickListener { sync(a) }
-          }
-          p.addView(item, p.indexOfChild(row) + 1)
-        }
-        return@addOnGlobalLayoutListener
-      }
-      row = p
+    val open = findText(root, a.tr("باز کردن فایل", "Open")) ?: return@addOnGlobalLayoutListener
+    val list = open.parent as? LinearLayout ?: return@addOnGlobalLayoutListener
+    if (list.orientation != LinearLayout.VERTICAL || list.findViewWithTag<View>("subsync") != null) return@addOnGlobalLayoutListener
+    val item = a.label(a.tr("✨ هماهنگ‌سازی خودکار با فیلم", "✨ Sync with the film"), 16f).apply {
+      tag = "subsync"; setTextColor(Color.WHITE); isFocusable = true
+      setPadding(0, a.dp(12), 0, a.dp(12))
+      setOnClickListener { sync(a) }
     }
+    list.addView(item, list.indexOfChild(open) + 1)
   }
 }
 
