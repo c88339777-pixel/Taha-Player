@@ -3,13 +3,11 @@ package ir.myplayer
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.widget.*
 
@@ -88,37 +86,25 @@ private fun playLink(a: Activity) {
   }
 }
 
-// the bottom bar that switches between the player, the downloads and the cinema
+// the bottom bar: player, downloads and play a link
 fun attachNav(a: Activity) {
   if (a is SettingsActivity) {
     addChoice(a, "anim", a.tr("سرعت انیمیشن", "Animation speed"), listOf(a.tr("آرام", "Relax"), a.tr("متعادل", "Balance"), a.tr("سریع", "Fast")))
     addChoice(a, "folderSize", a.tr("اندازهٔ پوشه‌ها", "Folder size"), listOf(a.tr("کوچک", "Small"), a.tr("متوسط", "Medium"), a.tr("بزرگ", "Large")))
     return
   }
-  val tab = when (a) { is MainActivity -> 0; is DownloadsActivity -> 1; is CinemaActivity -> 2; else -> return }
-  // no bar over a film that is playing in the cinema
-  if (a is CinemaActivity && a.window.attributes.flags and WindowManager.LayoutParams.FLAG_FULLSCREEN != 0) return
+  val tab = when (a) { is MainActivity -> 0; is DownloadsActivity -> 1; else -> return }
   val screen = a.findViewById<FrameLayout>(android.R.id.content)
   screen.findViewWithTag<View>("nav")?.let { screen.removeView(it) }
-  screen.findViewWithTag<View>("link")?.let { screen.removeView(it) }
   val page = screen.getChildAt(0) ?: return
-  // the + button is gone: its choices live in the bar, the downloads page and the settings
+  // the + button is gone: its choices live in the bar and the settings
   if (tab == 0) {
     val found = ArrayList<View>()
     page.findViewsWithText(found, a.tr("باز کردن", "Open"), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
     found.forEach { (it.parent as? ViewGroup)?.removeView(it) }
     sizeFolders(a, page)
   }
-  page.setPadding(page.paddingLeft, page.paddingTop, page.paddingRight, a.dp(if (tab == 1) 146 else 84))
-  if (tab == 1) {
-    val link = a.label(a.tr("پخش لینک", "Play a link"), 16f).apply {
-      this.tag = "link"; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER
-      setTextColor(ACCENT); setTypeface(null, Typeface.BOLD); elevation = a.dp(6).toFloat()
-      background = a.card((ACCENT and 0xFFFFFF) or (0x33 shl 24), 20)
-      setOnClickListener { playLink(a) }
-    }
-    screen.addView(link, FrameLayout.LayoutParams(-1, a.dp(52), Gravity.BOTTOM).apply { setMargins(a.dp(16), 0, a.dp(16), a.dp(86)) })
-  }
+  page.setPadding(page.paddingLeft, page.paddingTop, page.paddingRight, a.dp(84))
   val bar = FrameLayout(a).apply {
     this.tag = "nav"
     layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -132,12 +118,13 @@ fun attachNav(a: Activity) {
   val items = listOf(
     a.tr("پلیر", "Player") to "M 7 5 L 19 12 L 7 19 Z",
     a.tr("دانلود", "Downloads") to "M 12 4 L 12 16 M 7 11 L 12 16 L 17 11 M 5 20 L 19 20",
-    a.tr("سینما", "Cinema") to "M 4 10 L 20 10 L 20 20 L 4 20 Z M 4 10 L 3 6 L 18 3 L 19 7 Z M 8 5 L 10 9 M 13 4 L 15 8")
+    a.tr("پخش لینک", "Play link") to Icon.LINK)
   items.forEachIndexed { i, item ->
     val color = if (i == tab) ACCENT else Color.WHITE
     val cell = LinearLayout(a).apply {
       orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isFocusable = true
-      setOnClickListener { if (i != tab) switchTab(a, i) }
+      // the third key opens a sheet over the current page
+      setOnClickListener { if (i == 2) playLink(a) else if (i != tab) switchTab(a, i) }
     }
     cell.addView(ImageView(a).apply { setImageDrawable(Icon(item.second).tint(color)) }, LinearLayout.LayoutParams(a.dp(24), a.dp(24)).apply { gravity = Gravity.CENTER_HORIZONTAL })
     val name = a.label(item.first, 12f).apply {
@@ -162,8 +149,7 @@ fun attachNav(a: Activity) {
 
 @Suppress("DEPRECATION")
 private fun switchTab(a: Activity, i: Int) {
-  val target = when (i) { 0 -> MainActivity::class.java; 1 -> DownloadsActivity::class.java; else -> CinemaActivity::class.java }
-  val intent = Intent(a, target)
+  val intent = Intent(a, if (i == 0) MainActivity::class.java else DownloadsActivity::class.java)
   if (i == 0) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
   a.startActivity(intent)
   if (a !is MainActivity) a.finish()
