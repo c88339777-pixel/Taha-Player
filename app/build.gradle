@@ -44,4 +44,5 @@ dependencies {
   implementation 'androidx.media3:media3-exoplayer-dash:1.11.2'
   implementation 'androidx.media3:media3-exoplayer-rtsp:1.11.2'
   implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1'
+  implementation 'dev.ffmpegkit-maintained:ffmpeg-kit-https:6.0.3'
 }
