@@ -32,13 +32,12 @@ object SoftSubtitleExporter {
   )
 
   private val textCodecs = setOf(
-    "subrip", "ass", "ssa", "text", "mov_text", "webvtt", "microdvd",
+    "srt", "subrip", "ass", "ssa", "text", "mov_text", "webvtt", "microdvd",
     "sami", "realtext", "jacosub", "mpl2", "vplayer", "pjs",
     "subviewer", "subviewer1", "stl", "ttml", "eia_608", "arib_caption"
   )
 
   fun inspect(url: String): List<Track> = withInput(url) { input, source ->
-    input.findStreamInfo()
     source.throwIfFailed()
     input.streams.mapNotNull { stream ->
       val parameters = stream.codecParameters
@@ -58,7 +57,6 @@ object SoftSubtitleExporter {
   fun export(url: String, streamIndex: Int, output: OutputStream): Int {
     val writer = BufferedWriter(OutputStreamWriter(output, Charsets.UTF_8))
     val count = withInput(url) { input, source ->
-      input.findStreamInfo()
       source.throwIfFailed()
       val stream = input.streams.firstOrNull { it.index == streamIndex }
         ?: error("Selected subtitle track is no longer available")
@@ -158,9 +156,9 @@ object SoftSubtitleExporter {
   }
 
   private fun assDialogueText(value: String): String {
-    val payload = if (value.startsWith("Dialogue:", true)) {
-      value.substringAfter(':').trimStart().split(',', limit = 10).lastOrNull().orEmpty()
-    } else value
+    val line = if (value.startsWith("Dialogue:", true)) value.substringAfter(':').trimStart() else value
+    val fields = line.split(',', limit = 10)
+    val payload = if (fields.size == 10) fields.last() else line
     return payload
       .replace(Regex("\\{[^}]*}"), "")
       .replace("\\N", "\n")
